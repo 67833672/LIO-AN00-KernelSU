@@ -121,6 +121,7 @@ public class MainActivity extends Activity {
     File pl, cache;
     String uid;
     AtomicBoolean busy = new AtomicBoolean(false);
+    volatile boolean rebootPromptOn = false;   /* v9.2: 重启弹窗正在倒计时（防重复弹窗/重复重启） */
     final StringBuilder diagAll = new StringBuilder();
     /* v8.5: 日志自建目录（用户目录 /sdcard/OneRoot/，不再写 Download） */
     static final String LOG_DIR = "/sdcard/OneRoot";
@@ -1349,7 +1350,7 @@ public class MainActivity extends Activity {
         };
     }
 
-    /* Shizuku 通道全流程：部署 → exploit → Magisk → 授权 → TCP ADB */
+    /* v9.0: Shizuku 通道全流程：预铺检查/部署 → deployVerify → exploit → hu 验 root → doKsuShizuku */
     void doRootShizuku(IShizukuService svc) throws Exception {
         setProg(10, "Shizuku 通道");
         step(2, ST_RUNNING, "检查预铺 / 部署 payload ...");
@@ -1833,6 +1834,8 @@ public class MainActivity extends Activity {
 
     /* v8.10: 致命失败后自动重启 —— v9.2: 先弹窗提示（5 秒倒计时，可取消 / 立即重启）再重启 */
     void autoRebootAfterFail(String why) {
+        if (rebootPromptOn) { say("[i] 重启弹窗已在倒计时，不重复弹（" + why + "）"); return; }
+        rebootPromptOn = true;
         say("[i] " + why + " → 弹窗提示后自动重启（5 秒倒计时，可取消）");
         final Runnable[] fire = new Runnable[1];
         fire[0] = () -> new Thread(() -> {
@@ -1845,6 +1848,7 @@ public class MainActivity extends Activity {
                     .setMessage(why + "\n\n5 秒后自动重启。\n开机后重新激活 Shizuku，再点【一键提权】。")
                     .setNegativeButton("取消", (d, w) -> {
                         h.removeCallbacks(fire[0]);
+                        rebootPromptOn = false;
                         say("[i] 已取消自动重启 —— 需要时点【重启】或长按电源键");
                     })
                     .setPositiveButton("立即重启", (d, w) -> {
@@ -1853,6 +1857,7 @@ public class MainActivity extends Activity {
                     })
                     .setOnCancelListener(d -> {
                         h.removeCallbacks(fire[0]);
+                        rebootPromptOn = false;
                         say("[i] 已取消自动重启");
                     })
                     .show();

@@ -6,7 +6,7 @@
 
 - 自动重启前先弹窗提示：`autoRebootAfterFail` 改成 AlertDialog「需要重启手机」→ 显示错误码 + 原因，[立即重启] / [取消]，不操作 5 秒倒计时自动重启；弹窗失败兜底直接重启
 - 影响 `fail(..., reboot=true)` 的全部失败（E-NOT-CLEAN / E-S2-CFI / E-S2-TIMEOUT / E-S2-PANIC / E-S2-STUCK / E-S2-EX / E-ROOT-VERIFY / E-KSU-SLIDE / E-KSU-CFI / E-KSU-TIMEOUT / E-KSU-LOAD）
-- 本地未发布构建：7,336,948 B，sha256 `c051d90bbf1dafb3a12c05faa48d0aa268b2732a08388076ba2e3e6da34a21b7`
+- 本地未发布构建：7,336,948 B，sha256 `3ab6c5143dc86fbc2eeb26473d4f8296dae91dea6f0e6c3bd8a1ec93df4b94a5`
 
 ## v9.1（versionCode 28）— 2026-12-26
 
