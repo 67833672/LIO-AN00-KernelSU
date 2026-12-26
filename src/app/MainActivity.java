@@ -1221,7 +1221,13 @@ public class MainActivity extends Activity {
                 try { rp.destroy(); } catch (Throwable ignored) {}
                 return null;
             }
-            try { rp.waitFor(); } catch (Throwable ignored) {}
+            /* v8.10: waitFor 也要有截止时间 —— 之前无超时，等回执卡住会让 zsh2 永远不返回（界面干等） */
+            final IRemoteProcess frp = rp;
+            Thread wt = new Thread(() -> { try { frp.waitFor(); } catch (Throwable ignored) {} }, "zsh2-w");
+            wt.setDaemon(true);
+            wt.start();
+            wt.join(3000);
+            if (wt.isAlive()) { try { rp.destroy(); } catch (Throwable ignored) {} }
             return sb.toString();
         } catch (Throwable t) { return null; }
     }
@@ -1351,7 +1357,15 @@ public class MainActivity extends Activity {
         while (!s2done.get()) {
             Thread.sleep(800);
             String tail = zsh2(svc, "tail -c 600 " + EXP_LOG + " 2>/dev/null");
-            if (tail != null) parseProg(tail);
+            if (tail != null) {
+                parseProg(tail);
+                /* v8.9: exp.log 已经写着 "exploit completed" —— 不等 Shizuku 命令返回了。
+                   之前卡顿的场次里那一轮 stdout 被残留子进程占着，永远等不到 EOF —— 一等就是几分钟不动。 */
+                if (tail.contains("exploit completed")) {
+                    say("[i] exp.log 已见 exploit completed —— 不再等 Shizuku 命令返回，继续往下走");
+                    break;
+                }
+            }
         }
         if (s2rc[0] == -99) {
             String tail = zsh2(svc, "tail -c 600 " + EXP_LOG + " 2>/dev/null");
@@ -1365,6 +1379,7 @@ public class MainActivity extends Activity {
             step(3, ST_FAIL, "exploit 超时（重启后再试）");
             setProg(0, "失败：exploit 超时");
             syncDiag(svc);
+            autoRebootAfterFail("exploit 超时");
             return;
         } else if (s2rc[0] == -97) {
             say("[E-S2-EX] exploit 线程异常");
@@ -1385,6 +1400,7 @@ public class MainActivity extends Activity {
             step(3, ST_FAIL, "exploit CFI 失败：重启手机后再试");
             setProg(0, "失败：CFI 失败，重启后再试");
             syncDiag(svc);
+            autoRebootAfterFail("CFI 失败（这次没写进去，内核没被改脏）");
             return;
         }
 
@@ -1401,6 +1417,7 @@ public class MainActivity extends Activity {
             step(3, ST_FAIL, "exploit 未拿到 root（重启后再试）");
             setProg(0, "失败");
             syncDiag(svc);
+            autoRebootAfterFail("exploit 未拿到 root");
             return;
         }
         syncDiag(svc);
@@ -1522,6 +1539,7 @@ public class MainActivity extends Activity {
                 step(4, ST_FAIL, "CFI 写入未生效 → 重启手机 → 重开 Shizuku → 重试");
                 setProg(0, "失败：CFI 未生效，重启后再试");
                 syncDiag(svc);
+                autoRebootAfterFail("loader CFI 写入未生效");
                 return;
             }
             String chk = tidy(zsh2(svc, hu + " -c \"grep -c '^kernelsu ' /proc/modules\""));
@@ -1534,6 +1552,7 @@ public class MainActivity extends Activity {
                 step(4, ST_FAIL, "kernelsu 未加载成功");
                 setProg(0, "失败");
                 syncDiag(svc);
+                if (lrc == -99) autoRebootAfterFail("加载 kernelsu.ko 超时");
                 return;
             }
             clearLoadHung();
@@ -1628,6 +1647,7 @@ public class MainActivity extends Activity {
                 step(4, ST_FAIL, "CFI 写入未生效 → 重启手机 → 重开 Shizuku → 重试");
                 setProg(0, "失败：CFI 未生效，重启后再试");
                 syncDiagLocal();
+                autoRebootAfterFail("loader CFI 写入未生效");
                 return;
             }
             String chk = tidy(sh2(30000, hup, "-c", "grep -c '^kernelsu ' /proc/modules"));
@@ -1640,6 +1660,7 @@ public class MainActivity extends Activity {
                 step(4, ST_FAIL, "kernelsu 未加载成功");
                 setProg(0, "失败");
                 syncDiagLocal();
+                if (lrc == -99) autoRebootAfterFail("加载 kernelsu.ko 超时");
                 return;
             }
             clearLoadHung();
@@ -1875,6 +1896,19 @@ public class MainActivity extends Activity {
         }
 
         say("[4/4] KSU 激活 ...");
+        /* v8.9: 只要 Shizuku 还在，就走 Shizuku shell 通道的 KSU 激活（doKsuShizuku）。
+           实测：Shizuku 通道加载 kernelsu.ko 4/4 成功；app 域 hu 通道 5 次里 3 次卡死在 init_module（i 开头那句）。
+           只有 Shizuku 不在 / shell 域 payload 不全时，才退回 app 域 hu 通道（doKsuLocal）。 */
+        IShizukuService svcK = zsvcQuiet();
+        if (svcK != null) {
+            String wdok = tidy(zsh2(svcK, "wc -c < " + WD + "/ksu/load_ko_lio_tas 2>/dev/null | tr -d ' '"));
+            if (String.valueOf(PAYLOAD_SIZES[3]).equals(wdok)) {
+                say("[i] Shizuku 在线 → 走 Shizuku shell 通道做 KSU 激活");
+                doKsuShizuku(svcK);
+                return;
+            }
+            say("[i] Shizuku 在线但 shell 域 payload 不完整（load_ko_lio_tas=" + wdok + "）→ 走 app 域 hu 通道");
+        }
         doKsuLocal();
     }
 
@@ -1894,6 +1928,12 @@ public class MainActivity extends Activity {
         } catch (Throwable t) {
             say("[E-REBOOT] 弹确认框失败: " + t);
         }
+    }
+
+    /* v8.10: 致命失败后自动重启 —— 不用再手动长按电源键；开机后重新激活 Shizuku，再点【一键提权】 */
+    void autoRebootAfterFail(String why) {
+        say("[i] " + why + " → 自动重启手机；开机后重新激活 Shizuku，再点【一键提权】");
+        try { doReboot(); } catch (Throwable t) { say("[E-REBOOT] 自动重启失败: " + t); }
     }
 
     /* 一键重启（v8.8）：① Shizuku shell（同 adb shell 的 shell 域，直接 reboot） → ② su

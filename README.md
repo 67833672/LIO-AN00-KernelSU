@@ -22,7 +22,7 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 
 ### apk/
 
-- `LY提权-v8.8.apk` — 手机端提权 APP（包名 `com.lio.oneroot`，versionCode 23，versionName 8.8）。顶部是设备/系统卡片，【一键提权】走 6 步进度（每步标了默认耗时），【一键检测】查设备 / Root / 框架 / 环境；每次提权结束自动存日志到 `/sdcard/OneRoot/`，右上角可另存。内置的 payload 和本仓库 `payload/` 是同一套，不依赖电脑。**v8.8 沿用 v8.7 的签名证书（SHA-256 `0dd73c9a…`），可直接覆盖 v8.7；装有 v8.6 及以前版本的先卸载旧版再装本版。**
+- `LY提权-v8.10.apk` — 手机端提权 APP（包名 `com.lio.oneroot`，versionCode 25，versionName 8.10）。顶部是设备/系统卡片，【一键提权】走 6 步进度（每步标了默认耗时），【一键检测】查设备 / Root / 框架 / 环境；每次提权结束自动存日志到 `/sdcard/OneRoot/`，右上角可另存。内置的 payload 和本仓库 `payload/` 是同一套，不依赖电脑。**v8.10 沿用 v8.7 的签名证书（SHA-256 `0dd73c9a…`），可直接覆盖 v8.7~v8.9；装有 v8.6 及以前版本的先卸载旧版再装本版。**
 - `KernelSU-manager.apk` — KernelSU 管理器 v3.3.2（UAPI 7）。提权完打开它，应显示「工作中 [越狱模式]」；su 授权、模块开关也在这里。
 
 ### payload/
@@ -43,22 +43,23 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 
 ### src/app/
 
-- `MainActivity.java` — LY提权 v8.8 的全部源码（单 Activity；除 Shizuku 接口外只用 Android 自带 API）。
+- `MainActivity.java` — LY提权 v8.10 的全部源码（单 Activity；除 Shizuku 接口外只用 Android 自带 API）。
 - `AndroidManifest.xml` — 清单。
 - `build.sh` — 原云主机用的构建脚本（aapt2 → javac → d8 → zipalign → apksigner），里面的 ROOT/SDK 路径是写死的，换机器要自己改；仓库不包含签名密钥和 Shizuku 依赖 jar。
 
 ### docs/
 
 - `使用说明.txt` — 文本版使用说明。
+- `更新日志-v8.10.txt` — v8.10（含 v8.9）的改动记录（68% 干等、init_module 卡死、失败自动重启）。
 - `更新日志-v8.8.txt` — v8.8 的改动记录（exp.log 路径、部署 / 安装校验、重启通道）。
 - `更新日志-v8.7.txt` — v8.7 的改动记录（修了日志里暴露的几个卡点）。
 - `更新日志-v8.6.txt` — v8.6 的改动记录。
 
-`CHANGELOG.md` 是 v8.0–v8.8 的改动汇总；`LICENSE` 是 GPL-3.0。
+`CHANGELOG.md` 是 v8.0–v8.10 的改动汇总；`LICENSE` 是 GPL-3.0。
 
 ## 使用方法（手机端）
 
-1. 装 `apk/LY提权-v8.8.apk`。华为提示未备案 / 风险时：继续安装 → 输华为帐号密码。
+1. 装 `apk/LY提权-v8.10.apk`。华为提示未备案 / 风险时：继续安装 → 输华为帐号密码。
 2. 打开「LY提权」，点【一键提权】，等 6 步跑完：环境校验 → 准备 payload → 部署到 shell 域 → exploit 提权 → 加载 kernelsu.ko → 安装 su / ksud 并验证。exploit 这一般要 20–70 秒。提权过程中保持 APP 在前台，别划掉后台（划掉后前台进度/日志会断，但底层通道可能还在——重新打开 APP 再点一次【一键提权】，会直接识别 hu 通道接着激活）。
 3. 装 `apk/KernelSU-manager.apk`，打开后应显示「工作中 [越狱模式]」。
 4. 手机重启后 root 会掉，再点一次【一键提权】。
@@ -97,6 +98,8 @@ sh pc_exploit.sh              # 1) 跑 exploit
 - exploit 有失败概率（CFI failed 等）：重启手机，开机等 60–80 秒再试；同一次开机不要连续重试。
 - **加载 ko 卡住 / 超时**：第 5 步超过 60 秒没反应，日志出现 `E-KSU-TIMEOUT`。v8.7 会记住本次 boot_id，同一次开机再点【一键提权】直接拒绝（`E-BOOT-HUNG`），避免重复 `init_module` 继续卡死；重启手机后再试。
 - **exploit 失败后不再硬撑**：超时（`E-S2-TIMEOUT`）或 CFI 阶段失败（`E-S2-CFI`）直接判失败并停住，不再继续「KSU 激活」。重启手机后重试。（v8.7 的 `E-HU-DEPLOY` 是误判——`hu deploy ok=0` 其实是成功，已删。）
+- **v8.10 起：致命失败自动重启**（`E-S2-CFI` / `E-S2-TIMEOUT` / `E-ROOT-VERIFY` / `E-KSU-CFI` / `E-KSU-TIMEOUT`）—— 不用再手动长按电源键；开机后重新激活 Shizuku 再点【一键提权】就行。
+- **CFI 失败不会崩内核**：失败日志里 `errno=25 / write_ret=-1 / dirty=0` —— 写原语没生效，misc_fops 没被改，内核原样，所以能照常回桌面；真正危险的是写进去了没还原（`dirty=1`）的半脏状态。
 - **部署校验**：部署到 shell 域后逐个校验文件存在 / 大小（`E-S1-DEPLOY`）与可执行权限（`E-S1-PERM`）；内部 / 外部 payload 也校验（缺文件或大小不对自动重解压；`PAYLOAD_VER` 8.8 升级首跑清掉旧版残留）。
 - **KSU 安装校验**：`ksu_setup.sh` 后校验 `/data/adb/su`、`/data/adb/ksu/bin/ksud` 可执行且 `ksud --self-check` 有 `version=`，不过报 `E-KSU-INSTALL`。
 - **【重启】按钮**：走 Shizuku shell（同 adb shell 的 `reboot`），不再走 hu relay（`hu -c reboot` 会把系统冻住）；没有 Shizuku 再试 su。

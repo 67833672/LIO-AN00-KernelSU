@@ -2,6 +2,19 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v8.10（versionCode 25）— 2026-12-26
+
+- 致命失败后自动重启：`E-S2-CFI`（CFI 失败）/ `E-S2-TIMEOUT`（exploit 超时）/ `E-ROOT-VERIFY` / `E-KSU-CFI` / `E-KSU-TIMEOUT`（加载 ko 超时）→ 自动走【重启】通道，开机后重新激活 Shizuku 再点【一键提权】（不用再手动长按电源键）
+- `zsh2` 的 `rp.waitFor()` 加 3s 超时：之前 reader 结束后 waitFor 无超时，回执卡住会让 zsh2 永远不返回（界面干等）
+- 签名不变（CN=oneroot），可直接覆盖安装
+- APK 7,336,948 B，sha256 `5410a60cf931b5988f881e50966363cd57d87ad94f5893f9995cd903156a1ad2`（暂未真机验证）
+
+## v8.9（versionCode 24）— 2026-12-26
+
+- 修「exploit 已跑完但界面停在 68% 干等」：等待循环里 exp.log 出现 `exploit completed` 就立刻跳出，不再等 Shizuku 命令返回（残留子进程占着 stdout，等不到 EOF）
+- 修「init_module 卡死」：只要 Shizuku 在线，KSU 激活一律走 Shizuku shell 通道（`doKsuShizuku`，历史 4/4 成功）；只有 Shizuku 不在 / shell 域 payload 不全才退回 app 域 hu 通道（`doKsuLocal`，历史 5 次里 3 次卡 init_module）
+- APK 7,336,948 B，sha256 `432bf2b39f5a9bbccb029bfb1452a4ba9adc3c304913b0ec04044716ade23683`
+
 ## v8.8（versionCode 23）— 2026-12-26
 
 - 修 exp.log 路径：exploit 实际写在 `/data/local/tmp/exp.log`（TMPDIR），之前读 `WD/exp.log` 永远读不到 → 进度解析、`/sdcard/OneRoot/exp.log` 都没生效；现在统一用 `EXP_LOG` 常量

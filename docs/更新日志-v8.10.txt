@@ -1,0 +1,37 @@
+LY提权 v8.10（com.lio.oneroot, versionCode 25, versionName 8.10）  2026-12-26
+====================================================================
+
+含 v8.9 的改动（v8.9 未单独发，直接发 v8.10）：
+
+[修复] exploit 跑完了但界面卡在 68%（rootsvc 阶段）干等
+- 现象：exp.log 已经写了 "exploit completed"，但 Shizuku 命令的 stdout 被残留子进程占着，
+  永远等不到 EOF → 界面一直停着不动，几分钟都不出结果
+- 处理：等待循环里发现 exp.log 出现 "exploit completed" 就立刻跳出，不再等 Shizuku 命令返回
+
+[修复] 加载 kernelsu.ko 卡在 init_module（i 开头那一行）超时
+- 实测：Shizuku shell 通道加载 init_module 4/4 成功；app 域 hu 通道 5 次里 3 次卡死
+- 处理：只要 Shizuku 在线，KSU 激活一律走 Shizuku shell 通道（doKsuShizuku）；
+  只有 Shizuku 不在 / shell 域 payload 不全，才退回 app 域 hu 通道（doKsuLocal）
+
+[修复] zsh2 的 rp.waitFor() 没超时 —— 等回执卡住会让整个调用永远不返回
+- 现在 waitFor 最多等 3 秒，超时就 destroy 掉
+
+[新增] 致命失败后自动重启
+- 触发：E-S2-CFI（CFI 失败）/ E-S2-TIMEOUT（exploit 超时）/ E-ROOT-VERIFY /
+  E-KSU-CFI / E-KSU-TIMEOUT（加载 ko 超时）
+- 自动走【重启】通道，提示「开机后重新激活 Shizuku，再点【一键提权】」，不用再长按电源键
+
+[说明] CFI 失败为什么不崩内核
+- 失败时 exp.log 写的是 errno=25、write_ret=-1、dirty=0 —— 写原语没生效，misc_fops 没被改，
+  内核原样 → 所以不崩、能照常回桌面
+- 真正危险的是「写进去了但回读/还原不对」的半脏状态（dirty=1）—— 那种才可能 oops / panic
+- CFI 失败后 app 会硬停、不再继续 ksu_setup
+
+[版本]
+- versionCode 24 → 25，versionName 8.9 → 8.10（v8.9 之前已装机 versionCode 24）
+- 签名不变（CN=oneroot，SHA-256 0dd73c9a…），可直接覆盖安装
+- 这版改完还没上真机验证（手机没接）—— 装上先点【一键提权】看日志
+
+[产物]
+- APK：7,336,948 B
+- SHA-256：5410a60cf931b5988f881e50966363cd57d87ad94f5893f9995cd903156a1ad2
