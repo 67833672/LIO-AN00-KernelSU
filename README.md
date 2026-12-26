@@ -62,7 +62,7 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 ## 使用方法（手机端）
 
 1. 装 `apk/LY提权-v9.0.apk`。华为提示未备案 / 风险时：继续安装 → 输华为帐号密码。
-2. 打开「LY提权」，点【一键提权】，等 6 步跑完：环境校验 → 准备 payload → 部署到 shell 域 → exploit 提权 → 加载 kernelsu.ko → 安装 su / ksud 并验证。exploit 这一般要 20–70 秒。提权过程中保持 APP 在前台，别划掉后台（划掉后前台进度/日志会断，但底层通道可能还在——重新打开 APP 再点一次【一键提权】，会直接识别 hu 通道接着激活）。
+2. 打开「LY提权」，点【一键提权】，等 6 步跑完：环境校验 → 准备 payload → 部署到 shell 域 → exploit 提权 → 加载 kernelsu.ko → 安装 su / ksud 并验证。exploit 这一般要 20–70 秒。**v9.0 起只走 Shizuku 一条通道**（同 adb shell 的 shell 域），Shizuku 要先激活。提权过程中保持 APP 在前台；**同一次开机只允许跑一发**——试过/失败后再点会报 `E-NOT-CLEAN` 自动重启换开机，开机后重新激活 Shizuku 再点。
 3. 装 `apk/KernelSU-manager.apk`，打开后应显示「工作中 [越狱模式]」。
 4. 手机重启后 root 会掉，再点一次【一键提权】。
 
@@ -98,14 +98,16 @@ sh pc_exploit.sh              # 1) 跑 exploit
 
 - 只验证过 LIO-AN00 + 4.2.0.136 + 内核 5.10.43。
 - exploit 有失败概率（CFI failed 等）：重启手机，开机等 60–80 秒再试；同一次开机不要连续重试。
-- **加载 ko 卡住 / 超时**：第 5 步超过 60 秒没反应，日志出现 `E-KSU-TIMEOUT`。v8.7 会记住本次 boot_id，同一次开机再点【一键提权】直接拒绝（`E-BOOT-HUNG`），避免重复 `init_module` 继续卡死；重启手机后再试。
-- **exploit 失败后不再硬撑**：超时（`E-S2-TIMEOUT`）或 CFI 阶段失败（`E-S2-CFI`）直接判失败并停住，不再继续「KSU 激活」。重启手机后重试。（v8.7 的 `E-HU-DEPLOY` 是误判——`hu deploy ok=0` 其实是成功，已删。）
-- **v8.10 起：致命失败自动重启**（`E-S2-CFI` / `E-S2-TIMEOUT` / `E-ROOT-VERIFY` / `E-KSU-CFI` / `E-KSU-TIMEOUT`）—— 不用再手动长按电源键；开机后重新激活 Shizuku 再点【一键提权】就行。
+- **加载 ko 卡住 / 超时**：第 5 步超过 60 秒没反应，日志出现 `E-KSU-TIMEOUT` → v9.0 起自动重启换开机；同一次开机再点也会先被 `E-NOT-CLEAN` 门禁拦住。
+- **exploit 失败后不再硬撑**：超时（`E-S2-TIMEOUT`）或 CFI 阶段失败（`E-S2-CFI`）直接判失败并停住，不再继续「KSU 激活」。（v8.7 的 `E-HU-DEPLOY` 是误判——`hu deploy ok=0` 其实是成功，已删。）
+- **v9.0 起：统一失败出口** `fail(code)`：随机类（`E-S2-CFI` / `E-S2-TIMEOUT` / `E-S2-PANIC` / `E-S2-STUCK` / `E-S2-EX` / `E-ROOT-VERIFY` / `E-KSU-SLIDE` / `E-KSU-CFI` / `E-KSU-TIMEOUT` / `E-KSU-LOAD` / `E-NOT-CLEAN`）自动重启；代码/前置类（`E-DEVICE` / `E-SHIZUKU` / `E-S1-DEPLOY` / `E-S1-PERM` / `E-KSU-INSTALL` / `E-KSU-VERIFY`）停住报码。失败表见 `docs/更新日志-v9.0.txt`。
+- **v9.0 起只走 Shizuku shell 单通道**（同 adb shell 的 shell 域）；app 域 exploit 兜底 / app 域 hu 通道已删。Shizuku 不在/未授权 → `E-SHIZUKU` 提示去激活。
+- **状态快照门禁**：每次点【一键提权】先打 `[snap] boot=… 开机=…s Shizuku=… ksu=… hu=… su=… 本次开机已试过=… /dev/ashmem 节点=…`；本次开机试过 / hu 残留 / ksu 半截 → `E-NOT-CLEAN` 自动重启；已在线（ksu+su uid=0）→ 只做状态确认；开机 < 60s 先冷却。
 - **CFI 失败不会崩内核**：失败日志里 `errno=25 / write_ret=-1 / dirty=0` —— 写原语没生效，misc_fops 没被改，内核原样，所以能照常回桌面；真正危险的是写进去了没还原（`dirty=1`）的半脏状态。
 - **部署校验**：部署到 shell 域后逐个校验文件存在 / 大小（`E-S1-DEPLOY`）与可执行权限（`E-S1-PERM`）；内部 / 外部 payload 也校验（缺文件或大小不对自动重解压；`PAYLOAD_VER` 8.8 升级首跑清掉旧版残留）。
 - **KSU 安装校验**：`ksu_setup.sh` 后校验 `/data/adb/su`、`/data/adb/ksu/bin/ksud` 可执行且 `ksud --self-check` 有 `version=`，不过报 `E-KSU-INSTALL`。
 - **【重启】按钮**：走 Shizuku shell（同 adb shell 的 `reboot`），不再走 hu relay（`hu -c reboot` 会把系统冻住）；没有 Shizuku 再试 su。
-- **提权中途划掉后台**：前台日志会断在最后一行，但 shell 域/内核里的流程可能继续跑完；重新打开 APP 点【一键提权】会识别存活的 hu 通道直接激活 KSU。
+- **提权中途划掉后台**：前台日志会断在最后一行；v9.0 起同一次开机已开打（`.attempt_boot_id`）→ 再点会报 `E-NOT-CLEAN` 自动重启换干净开机（不再走「hu 存活就接着激活」的捷径）。
 - 加载 ko 报 `errno=129`（Key was rejected）：模块签名开关 `sig_enforce` 没清掉，重启重来。
 - loader 输出里的 `sig_enforce now=N` 后面跟一句 `[!] sig_enforce 未清 0` 是旧提示误报；以 `[+] module loaded OK` / `/proc/modules` 里出现 `kernelsu` 为准。
 - v8.7 起激活成功后会尝试把 SELinux 从 permissive 恢复 Enforcing（`echo 1 > /sys/fs/selinux/enforce`），并再验一次 `su -c id`；失败会自动退回 permissive，不影响本次 root。
