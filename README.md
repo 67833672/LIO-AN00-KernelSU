@@ -22,7 +22,7 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 
 ### apk/
 
-- `LY提权-v8.11.apk` — 手机端提权 APP（包名 `com.lio.oneroot`，versionCode 26，versionName 8.11）。顶部是设备/系统卡片，【一键提权】走 6 步进度（每步标了默认耗时），【一键检测】查设备 / Root / 框架 / 环境；每次提权结束自动存日志到 `/sdcard/OneRoot/`，右上角可另存。内置的 payload 和本仓库 `payload/` 是同一套，不依赖电脑。**v8.11 沿用 v8.7 的签名证书（SHA-256 `0dd73c9a…`），可直接覆盖 v8.7~v8.10；装有 v8.6 及以前版本的先卸载旧版再装本版。**
+- `LY提权-v9.0.apk` — 手机端提权 APP（包名 `com.lio.oneroot`，versionCode 27，versionName 9.0）。顶部是设备/系统卡片，【一键提权】走 6 步进度（每步标了默认耗时），【一键检测】查设备 / Root / 框架 / 环境；每次提权结束自动存日志到 `/sdcard/OneRoot/`，右上角可另存。内置的 payload 和本仓库 `payload/` 是同一套，不依赖电脑。**v9.0 沿用 v8.7 的签名证书（SHA-256 `0dd73c9a…`），可直接覆盖 v8.7~v8.11；装有 v8.6 及以前版本的先卸载旧版再装本版。**
 - `KernelSU-manager.apk` — KernelSU 管理器 v3.3.2（UAPI 7）。提权完打开它，应显示「工作中 [越狱模式]」；su 授权、模块开关也在这里。
 
 ### payload/
@@ -43,24 +43,25 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 
 ### src/app/
 
-- `MainActivity.java` — LY提权 v8.11 的全部源码（单 Activity；除 Shizuku 接口外只用 Android 自带 API）。
+- `MainActivity.java` — LY提权 v9.0 的全部源码（单 Activity；除 Shizuku 接口外只用 Android 自带 API）。
 - `AndroidManifest.xml` — 清单。
 - `build.sh` — 原云主机用的构建脚本（aapt2 → javac → d8 → zipalign → apksigner），里面的 ROOT/SDK 路径是写死的，换机器要自己改；仓库不包含签名密钥和 Shizuku 依赖 jar。
 
 ### docs/
 
 - `使用说明.txt` — 文本版使用说明。
+- `更新日志-v9.0.txt` — v9.0 的改动记录（单通道 + 状态快照门禁 + 统一失败出口）
 - `更新日志-v8.11.txt` — v8.11 的改动记录（残留排查 + 清理 cve-exp64 临时文件）
 - `更新日志-v8.10.txt` — v8.10（含 v8.9）的改动记录（68% 干等、init_module 卡死、失败自动重启）。
 - `更新日志-v8.8.txt` — v8.8 的改动记录（exp.log 路径、部署 / 安装校验、重启通道）。
 - `更新日志-v8.7.txt` — v8.7 的改动记录（修了日志里暴露的几个卡点）。
 - `更新日志-v8.6.txt` — v8.6 的改动记录。
 
-`CHANGELOG.md` 是 v8.0–v8.11 的改动汇总；`LICENSE` 是 GPL-3.0。
+`CHANGELOG.md` 是 v8.0–v9.0 的改动汇总；`LICENSE` 是 GPL-3.0。
 
 ## 使用方法（手机端）
 
-1. 装 `apk/LY提权-v8.11.apk`。华为提示未备案 / 风险时：继续安装 → 输华为帐号密码。
+1. 装 `apk/LY提权-v9.0.apk`。华为提示未备案 / 风险时：继续安装 → 输华为帐号密码。
 2. 打开「LY提权」，点【一键提权】，等 6 步跑完：环境校验 → 准备 payload → 部署到 shell 域 → exploit 提权 → 加载 kernelsu.ko → 安装 su / ksud 并验证。exploit 这一般要 20–70 秒。提权过程中保持 APP 在前台，别划掉后台（划掉后前台进度/日志会断，但底层通道可能还在——重新打开 APP 再点一次【一键提权】，会直接识别 hu 通道接着激活）。
 3. 装 `apk/KernelSU-manager.apk`，打开后应显示「工作中 [越狱模式]」。
 4. 手机重启后 root 会掉，再点一次【一键提权】。

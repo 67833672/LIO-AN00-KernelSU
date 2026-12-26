@@ -2,6 +2,16 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.0（versionCode 27）— 2026-12-26
+
+- **减法重构**：单通道（只走 Shizuku shell 域）+ 状态快照门禁 + 统一失败出口
+- 删掉 app 域 exploit 兜底、`doKsuLocal`（app 域 hu 通道）、`probeTracefs`、`shEnv`；Shizuku 不在/未授权 → `E-SHIZUKU` 提示激活
+- `doRootInner` 开头打状态快照 `[snap] boot=… 开机=…s Shizuku=… ksu=… hu=… su=… 本次开机已试过=… /dev/ashmem=n`
+- 门禁：本次开机试过（`.attempt_boot_id` 记 boot_id）/ hu 残留 / ksu 半截 → `E-NOT-CLEAN` 自动重启；已在线（ksu+su uid=0）→ 只 ksuVerifyOnly；开机 <60s 先冷却
+- 新增统一失败出口 `fail(svc, step, code, msg, ui, reboot)`：所有失败分支改走它；失败表见 `docs/更新日志-v9.0.txt`
+- 保留 v8.9/v8.10 修复：exploit completed 即走、Shizuku 优先、zsh2 waitFor 超时、致命失败自动重启
+- APK 7,332,852 B，sha256 `8b15c392b0ed3ac972bab670071d55fadd2ff5d3ae44dc57dbbec23cbb198ea9`
+
 ## v8.11（versionCode 26）— 2026-12-26
 
 - 清残留：每次 Shizuku 部署后 `rm -f /data/local/tmp/cve-exp64-*` —— 以前每跑一发 exploit 都会留一个 2.1MB 的 `cve-exp64-<pid>-1`，从没清过

@@ -1,0 +1,37 @@
+LY提权 v9.0（com.lio.oneroot, versionCode 27, versionName 9.0）  2026-12-26
+====================================================================
+
+一次「减法」重构：把三条通道 / 一堆局部标记 / 各写各的失败收尾 全部收掉。
+
+[1] 单通道：只走 Shizuku shell 域
+- 删除 app 域 exploit 兜底（冷启动基本都卡 tracefs EACCES）
+- 删除 doKsuLocal（app 域 hu 通道做 KSU 激活 —— 历史 5 次里 3 次卡 init_module）
+- Shizuku 没开 / 没授权 → 直接提示去激活（E-SHIZUKU），不再兜底乱试
+- 依据：网上那几家（TAS-AN00 KSU 包 / 华子提权 / LIO-AN00-repro / JAD-AL80）全是 shell 域（adb shell / Shizuku / MT 管理器）
+- 删掉随之变成死代码的 probeTracefs / shEnv
+
+[2] 状态快照 + 干净开局门禁
+- 点【一键提权】先打一行快照：
+  [snap] boot=<boot_id> | 开机=<秒>s | Shizuku=在线/离线 | ksu=? | hu=? | su=? | 本次开机已试过=? | /dev/ashmem 节点=N
+- 本次开机试过（.attempt_boot_id 记 boot_id）/ hu relay 残留 / kernelsu 半截状态 → E-NOT-CLEAN → 自动重启换干净开机
+- 已经在线（ksu 模块在 + su uid=0）→ 只做状态确认（ksuVerifyOnly），不重复折腾
+- 开机不足 60 秒 → 先冷却等满再开打（首发命中率最高）
+- 不再有「hu 存活就跳过部署直接激活」这种捷径
+
+[3] 统一失败出口 fail(svc, step, code, msg, ui, reboot)
+- 所有失败分支统一：打 [错误码] → 步骤标红 → 进度 0% → 存日志 → 按表 reboot
+- 失败表：
+  * 自动重启（随机类）：E-S2-CFI / E-S2-TIMEOUT / E-S2-PANIC / E-S2-STUCK / E-S2-EX / E-ROOT-VERIFY /
+                        E-KSU-SLIDE / E-KSU-CFI / E-KSU-TIMEOUT / E-KSU-LOAD / E-NOT-CLEAN
+  * 停住不重启（代码/前置类）：E-DEVICE / E-SHIZUKU / E-S1-DEPLOY / E-S1-PERM / E-KSU-INSTALL / E-KSU-VERIFY
+- E-S2-PANIC / E-S2-STUCK 原来是超时后只打提示，现在有独立错误码
+- 另：v8.10 的 zsh2 waitFor 3s 超时、v8.9 的「见 exploit completed 就走」「Shizuku 优先」都保留
+
+[版本]
+- versionCode 26 → 27，versionName 8.11 → 9.0；签名不变（CN=oneroot，SHA-256 0dd73c9a…）可直接覆盖
+- payload 未动（PAYLOAD_VER 仍 8.8）
+- 未上真机验证 —— 装上按三场景过：① 新开机第一发 ② 失败看是否自动重启 ③ 同次开机连点应报 E-NOT-CLEAN 并自动重启
+
+[产物]
+- APK：7,332,852 B
+- SHA-256：8b15c392b0ed3ac972bab670071d55fadd2ff5d3ae44dc57dbbec23cbb198ea9

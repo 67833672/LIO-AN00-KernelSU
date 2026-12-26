@@ -152,6 +152,17 @@ public class MainActivity extends Activity {
     }
     void clearLoadHung() { new File(pl, HANG_MARK).delete(); }
 
+    /* v9.0: 本次开机是否已经开打过（记 boot_id）—— 同一次开机只允许跑一发，脏了自动重启换开机 */
+    static final String ATTEMPT_MARK = ".attempt_boot_id";
+    boolean triedThisBoot() {
+        String cur = bootId();
+        return cur.length() > 0 && cur.equals(readTxt(new File(pl, ATTEMPT_MARK)));
+    }
+    void markTriedThisBoot() {
+        String cur = bootId();
+        if (cur.length() > 0) writeTxt(new File(pl, ATTEMPT_MARK), cur);
+    }
+
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         pl = new File(getFilesDir(), "payload");
@@ -1047,16 +1058,6 @@ public class MainActivity extends Activity {
         return runPb(pb, timeoutMs);
     }
 
-    int shEnv(long timeoutMs, String[] env, String... cmd) throws Exception {
-        ProcessBuilder pb = new ProcessBuilder(cmd);
-        pb.redirectErrorStream(true);
-        for (String e : env) {
-            int i = e.indexOf('=');
-            pb.environment().put(e.substring(0, i), e.substring(i + 1));
-        }
-        return runPb(pb, timeoutMs);
-    }
-
     int runPb(ProcessBuilder pb, long timeoutMs) throws Exception {
         Process p = pb.start();
         BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
@@ -1096,29 +1097,6 @@ public class MainActivity extends Activity {
             p.waitFor();
             return sb.toString();
         } catch (Throwable t) { return null; }
-    }
-
-    void probeTracefs() {
-        String[] paths = {
-            "/sys/kernel/tracing/trace",
-            "/sys/kernel/tracing/tracing_on",
-            "/sys/kernel/tracing/events/sched/sched_blocked_reason/enable",
-            "/sys/kernel/tracing/per_cpu/cpu0/trace_pipe_raw"
-        };
-        for (String p : paths) {
-            try {
-                java.io.FileInputStream in = new java.io.FileInputStream(p);
-                byte[] b = new byte[512];
-                int n = in.read(b);
-                in.close();
-                String head = n > 0 ? new String(b, 0, Math.min(n, 160)).replace('\n', '|').replace('\n', ' ') : "(空)";
-                say("[probe] " + p + " -> 可读 " + n + "B: " + head);
-            } catch (Throwable t) {
-                String msg = t.getMessage();
-                if (msg == null) msg = t.getClass().getSimpleName();
-                say("[probe] " + p + " -> " + t.getClass().getSimpleName() + ": " + msg);
-            }
-        }
     }
 
     String suBin() {
@@ -1320,17 +1298,11 @@ public class MainActivity extends Activity {
         /* v8.8: 部署后全量校验 —— 9 个文件在不在 / 大小对不对 / 可不可执行 */
         String[] dc = deployVerify(svc);
         if (dc[0] != null) {
-            say("[E-S1-DEPLOY] 文件校验失败：" + dc[0] + " —— 检查外部 payload / 存储空间");
-            step(2, ST_FAIL, "部署文件校验失败");
-            setProg(0, "失败：部署文件校验失败");
-            syncDiag(svc);
+            fail(svc, 2, "E-S1-DEPLOY", "文件校验失败：" + dc[0] + " —— 检查外部 payload / 存储空间", "部署文件校验失败", false);
             return;
         }
         if (dc[1] != null) {
-            say("[E-S1-PERM] 权限校验失败（不可执行）：" + dc[1]);
-            step(2, ST_FAIL, "部署权限校验失败");
-            setProg(0, "失败：权限校验失败");
-            syncDiag(svc);
+            fail(svc, 2, "E-S1-PERM", "权限校验失败（不可执行）：" + dc[1], "部署权限校验失败", false);
             return;
         }
         say("[OK] 部署完成（" + PAYLOAD_FILES.length + " 个文件 + 权限 校验通过，cve.so " + CVE_SIZE + "B）");
@@ -1371,23 +1343,17 @@ public class MainActivity extends Activity {
         }
         if (s2rc[0] == -99) {
             String tail = zsh2(svc, "tail -c 600 " + EXP_LOG + " 2>/dev/null");
-            if (tail != null && (tail.contains("Oops") || tail.contains("panic")))
-                say("[E-S2-PANIC] exploit 内核报错（panic/oops）—— 重启手机后再试");
-            else if (tail != null && tail.contains("leaf["))
-                say("[E-S2-STUCK] exploit 卡死于 sidtab 遍历尾部 —— 已知问题，等脚本更新");
-            else
-                say("[E-S2-TIMEOUT] exploit 超时（150s）");
-            /* v8.8: 超时后状态未知 —— 不再往下碰 KSU 激活，直接判失败 */
-            step(3, ST_FAIL, "exploit 超时（重启后再试）");
-            setProg(0, "失败：exploit 超时");
-            syncDiag(svc);
-            autoRebootAfterFail("exploit 超时");
+            String code = "E-S2-TIMEOUT", why = "exploit 超时（150s）";
+            if (tail != null && (tail.contains("Oops") || tail.contains("panic"))) {
+                code = "E-S2-PANIC"; why = "exploit 内核报错（panic/oops）—— 重启手机后再试";
+            } else if (tail != null && tail.contains("leaf[")) {
+                code = "E-S2-STUCK"; why = "exploit 卡死于 sidtab 遍历尾部 —— 已知问题，等脚本更新";
+            }
+            /* v8.8: 超时后状态未知 —— 不再往下碰 KSU 激活；v9.0: 走统一失败出口（自动重启） */
+            fail(svc, 3, code, why, "exploit 超时（重启后再试）", true);
             return;
         } else if (s2rc[0] == -97) {
-            say("[E-S2-EX] exploit 线程异常");
-            step(3, ST_FAIL, "exploit 线程异常");
-            setProg(0, "失败");
-            syncDiag(svc);
+            fail(svc, 3, "E-S2-EX", "exploit 线程异常", "exploit 线程异常", true);
             return;
         }
         setProg(75, "exploit 结束，验证 root");
@@ -1398,11 +1364,7 @@ public class MainActivity extends Activity {
            注：v8.7 曾把 "hu deploy ok=0" 当失败 —— 那是误判（ok=0 是成功，hu 之后照样 uid=0），该检查已删除。 */
         String cfiBad = zsh2(svc, "grep -c 'cfi stage failed' " + EXP_LOG + " 2>/dev/null");
         if (cfiBad != null && cfiBad.trim().startsWith("1")) {
-            say("[E-S2-CFI] exploit 的 CFI 阶段失败（cfi stage failed，misc_fops 没写进去）—— 不要继续，直接重启手机后再试。");
-            step(3, ST_FAIL, "exploit CFI 失败：重启手机后再试");
-            setProg(0, "失败：CFI 失败，重启后再试");
-            syncDiag(svc);
-            autoRebootAfterFail("CFI 失败（这次没写进去，内核没被改脏）");
+            fail(svc, 3, "E-S2-CFI", "exploit 的 CFI 阶段失败（cfi stage failed，misc_fops 没写进去）—— 不要继续，直接重启手机后再试。", "exploit CFI 失败：重启手机后再试", true);
             return;
         }
 
@@ -1414,12 +1376,7 @@ public class MainActivity extends Activity {
             step(3, ST_DONE, "hu relay 拿到 uid=0");
         }
         if (!rooted) {
-            say("[E-ROOT-VERIFY] shell 域未拿到 root —— 看上方 exploit 日志定位");
-            say("[i] 冷却后重启手机，重开 Shizuku server 再试（首发命中率最高）");
-            step(3, ST_FAIL, "exploit 未拿到 root（重启后再试）");
-            setProg(0, "失败");
-            syncDiag(svc);
-            autoRebootAfterFail("exploit 未拿到 root");
+            fail(svc, 3, "E-ROOT-VERIFY", "shell 域未拿到 root —— 看上方 exploit 日志定位；冷却后重启再试（首发命中率最高）", "exploit 未拿到 root（重启后再试）", true);
             return;
         }
         syncDiag(svc);
@@ -1520,9 +1477,7 @@ public class MainActivity extends Activity {
             String ks = zsh2(svc, hu + " -c \"echo 0 > /proc/sys/kernel/kptr_restrict; grep -w _text /proc/kallsyms | head -1; echo 2 > /proc/sys/kernel/kptr_restrict\"");
             String slide = ksuSlide(ks);
             if (slide == null) {
-                say("[E-KSU-SLIDE] 取不到 _text 地址（kallsyms 异常）");
-                step(4, ST_FAIL, "取不到 _text 地址（kallsyms 异常）");
-                setProg(0, "失败");
+                fail(svc, 4, "E-KSU-SLIDE", "取不到 _text 地址（kallsyms 异常）", "取不到 _text 地址（kallsyms 异常）", true);
                 return;
             }
             String mu = ksuMgrUidFromTxt(zsh2(svc, "dumpsys package " + KSU_MGR_PKG + " 2>/dev/null | grep -m1 userId="));
@@ -1536,25 +1491,18 @@ public class MainActivity extends Activity {
             if (cfiStageFailed) {
                 /* v8.2: loader 内嵌 exp64 的 CFI 写入没生效（misc_fops mismatch）→ 即使 module loaded OK 也是半加载，
                    绝不能再往下跑 ksu_setup —— 否则坏状态上继续操作会引发内核崩溃重启 */
-                say("[E-KSU-CFI] loader CFI 写入未生效（cfi stage failed）—— 中止后续 ksu_setup / su 验证");
                 if (loaderModuleLoaded) say("[!] 半加载状态（module loaded OK 但 CFI 失败）：不要操作手机，直接重启 → 重开 Shizuku → 再点一键提权");
-                step(4, ST_FAIL, "CFI 写入未生效 → 重启手机 → 重开 Shizuku → 重试");
-                setProg(0, "失败：CFI 未生效，重启后再试");
-                syncDiag(svc);
-                autoRebootAfterFail("loader CFI 写入未生效");
+                fail(svc, 4, "E-KSU-CFI", "loader CFI 写入未生效（cfi stage failed）—— 中止后续 ksu_setup / su 验证", "CFI 写入未生效 → 重启手机 → 重开 Shizuku → 重试", true);
                 return;
             }
             String chk = tidy(zsh2(svc, hu + " -c \"grep -c '^kernelsu ' /proc/modules\""));
             if (!chk.startsWith("1")) {
                 if (lrc == -99) {
                     markLoadHung();
-                    say("[E-KSU-TIMEOUT] 加载 kernelsu.ko 超时（60s 无返回）—— 本次开机不要再点【一键提权】，请重启手机后再试。");
+                    fail(svc, 4, "E-KSU-TIMEOUT", "加载 kernelsu.ko 超时（60s 无返回）—— 本次开机不要再点【一键提权】，请重启手机后再试。", "kernelsu 加载超时（重启后再试）", true);
+                } else {
+                    fail(svc, 4, "E-KSU-LOAD", "kernelsu 未加载成功（看上方 loader 输出）", "kernelsu 未加载成功", true);
                 }
-                say("[E-KSU-LOAD] kernelsu 未加载成功（看上方 loader 输出）");
-                step(4, ST_FAIL, "kernelsu 未加载成功");
-                setProg(0, "失败");
-                syncDiag(svc);
-                if (lrc == -99) autoRebootAfterFail("加载 kernelsu.ko 超时");
                 return;
             }
             clearLoadHung();
@@ -1570,10 +1518,7 @@ public class MainActivity extends Activity {
         /* v8.8: KSU 安装校验 —— su / ksud 在不在 + 可执行 */
         String inst = tidy(zsh2(svc, hu + " -c \"[ -x /data/adb/su ] && [ -x /data/adb/ksu/bin/ksud ] && echo INSTALL_OK || echo INSTALL_MISSING\""));
         if (!inst.contains("INSTALL_OK")) {
-            say("[E-KSU-INSTALL] KSU 安装校验失败：/data/adb/su 或 /data/adb/ksu/bin/ksud 缺失/不可执行（" + (inst.length() == 0 ? "无输出" : inst) + "）");
-            step(5, ST_FAIL, "KSU 安装校验失败（su/ksud 缺失）");
-            setProg(0, "失败");
-            syncDiag(svc);
+            fail(svc, 5, "E-KSU-INSTALL", "KSU 安装校验失败：/data/adb/su 或 /data/adb/ksu/bin/ksud 缺失/不可执行（" + (inst.length() == 0 ? "无输出" : inst) + "）", "KSU 安装校验失败（su/ksud 缺失）", false);
             return;
         }
         say("[i] 安装校验: /data/adb/su + ksud 可执行 √");
@@ -1581,10 +1526,7 @@ public class MainActivity extends Activity {
         String sid = tidy(zsh2(svc, hu + " -c \"/data/adb/su -c id\""));
         String ksc = tidy(zsh2(svc, hu + " -c \"/data/adb/ksu/bin/ksud --self-check 2>&1 | head -1\""));
         if (!ksc.contains("version=")) {
-            say("[E-KSU-INSTALL] KSU 安装校验失败：ksud --self-check 没返回 version（" + (ksc.length() == 0 ? "无输出" : ksc) + "）");
-            step(5, ST_FAIL, "ksud 自检失败");
-            setProg(0, "失败");
-            syncDiag(svc);
+            fail(svc, 5, "E-KSU-INSTALL", "KSU 安装校验失败：ksud --self-check 没返回 version（" + (ksc.length() == 0 ? "无输出" : ksc) + "）", "ksud 自检失败", false);
             return;
         }
         boolean ok = sid.contains("uid=0");
@@ -1608,119 +1550,9 @@ public class MainActivity extends Activity {
             say("[OK] KSU 提权完成 —— 打开 KernelSU 管理器应显示 工作中[越狱模式]");
             openKsuManager();   /* v8.3: 成功 → 自动拉起 KernelSU 管理器 */
         } else {
-            say("[E-KSU-VERIFY] /data/adb/su 未返回 uid=0 —— 向上翻日志");
-            step(5, ST_FAIL, "/data/adb/su 未返回 uid=0");
-            setProg(0, "失败");
+            fail(svc, 5, "E-KSU-VERIFY", "/data/adb/su 未返回 uid=0 —— 向上翻日志", "/data/adb/su 未返回 uid=0", false);
         }
         syncDiag(svc);
-    }
-
-    /* app 域本地通道（无 Shizuku）：hu 已在 pl 里可用后调用 */
-    void doKsuLocal() throws Exception {
-        File hu = new File(pl, "hu");
-        String K = new File(pl, "ksu").getPath();
-        String hup = hu.getPath();
-        say("========== KSU 激活（app 域 hu 通道） ==========");
-        step(4, ST_RUNNING, "取 slide / 加载 kernelsu.ko ...");
-
-        String mod = tidy(sh2(30000, hup, "-c", "grep -c '^kernelsu ' /proc/modules"));
-        if (mod.startsWith("1")) {
-            say("[i] kernelsu 模块已在运行 —— 跳过加载");
-            step(4, ST_DONE, "已加载（跳过）");
-        } else {
-            setProg(60, "KSU 取 slide");
-            String ks = sh2(30000, hup, "-c", "echo 0 > /proc/sys/kernel/kptr_restrict; grep -w _text /proc/kallsyms | head -1; echo 2 > /proc/sys/kernel/kptr_restrict");
-            String slide = ksuSlide(ks);
-            if (slide == null) {
-                say("[E-KSU-SLIDE] 取不到 _text 地址");
-                step(4, ST_FAIL, "取不到 _text 地址");
-                setProg(0, "失败");
-                return;
-            }
-            String mu = tidy(sh2(30000, hup, "-c", "stat -c %u /data/data/" + KSU_MGR_PKG));
-            say("[i] slide=0x" + slide + " | 管理器 uid=" + mu);
-            setProg(70, "加载 kernelsu.ko");
-            cfiStageFailed = false; loaderModuleLoaded = false;   /* v8.2: 只认本次 loader 的输出 */
-            int lrc = sh(60000, hup, "-c", "cd " + K + " && ./load_ko_lio_tas " + K + "/kernelsu_tas_patched_v2.ko 0x" + slide + " '" + ksuParams(mu) + "'");
-            if (cfiStageFailed) {
-                /* v8.2: 同 Shizuku 通道 —— CFI 未生效就中止，不跑 ksu_setup */
-                say("[E-KSU-CFI] loader CFI 写入未生效（cfi stage failed）—— 中止后续 ksu_setup / su 验证");
-                if (loaderModuleLoaded) say("[!] 半加载状态（module loaded OK 但 CFI 失败）：不要操作手机，直接重启 → 重开 Shizuku → 再点一键提权");
-                step(4, ST_FAIL, "CFI 写入未生效 → 重启手机 → 重开 Shizuku → 重试");
-                setProg(0, "失败：CFI 未生效，重启后再试");
-                syncDiagLocal();
-                autoRebootAfterFail("loader CFI 写入未生效");
-                return;
-            }
-            String chk = tidy(sh2(30000, hup, "-c", "grep -c '^kernelsu ' /proc/modules"));
-            if (!chk.startsWith("1")) {
-                if (lrc == -99) {
-                    markLoadHung();
-                    say("[E-KSU-TIMEOUT] 加载 kernelsu.ko 超时（60s 无返回）—— 本次开机不要再点【一键提权】，请重启手机后再试。");
-                }
-                say("[E-KSU-LOAD] kernelsu 未加载成功（看上方 loader 输出）");
-                step(4, ST_FAIL, "kernelsu 未加载成功");
-                setProg(0, "失败");
-                syncDiagLocal();
-                if (lrc == -99) autoRebootAfterFail("加载 kernelsu.ko 超时");
-                return;
-            }
-            clearLoadHung();
-            say("[OK] kernelsu 模块已加载");
-            step(4, ST_DONE, "kernelsu 已加载（late-load）");
-        }
-
-        setProg(85, "KSU 装 su/ksud");
-        step(5, ST_RUNNING, "ksu_setup.sh 装 su / ksud ...");
-        int rc = sh(60000, hup, "-c", "sh " + K + "/ksu_setup.sh " + K);
-        say("[i] ksu_setup.sh rc=" + rc);
-
-        /* v8.8: KSU 安装校验 —— su / ksud 在不在 + 可执行 */
-        String inst = tidy(sh2(30000, hup, "-c", "[ -x /data/adb/su ] && [ -x /data/adb/ksu/bin/ksud ] && echo INSTALL_OK || echo INSTALL_MISSING"));
-        if (!inst.contains("INSTALL_OK")) {
-            say("[E-KSU-INSTALL] KSU 安装校验失败：/data/adb/su 或 /data/adb/ksu/bin/ksud 缺失/不可执行（" + (inst.length() == 0 ? "无输出" : inst) + "）");
-            step(5, ST_FAIL, "KSU 安装校验失败（su/ksud 缺失）");
-            setProg(0, "失败");
-            syncDiagLocal();
-            return;
-        }
-        say("[i] 安装校验: /data/adb/su + ksud 可执行 √");
-        setProg(93, "KSU 验证 su");
-        String sid = tidy(sh2(30000, hup, "-c", "/data/adb/su -c id"));
-        String ksc = tidy(sh2(30000, hup, "-c", "/data/adb/ksu/bin/ksud --self-check 2>&1 | head -1"));
-        if (!ksc.contains("version=")) {
-            say("[E-KSU-INSTALL] KSU 安装校验失败：ksud --self-check 没返回 version（" + (ksc.length() == 0 ? "无输出" : ksc) + "）");
-            step(5, ST_FAIL, "ksud 自检失败");
-            setProg(0, "失败");
-            syncDiagLocal();
-            return;
-        }
-        boolean ok = sid.contains("uid=0");
-        say((ok ? "[OK] " : "[E-KSU-VERIFY] ") + "su: " + (sid.length() == 0 ? "无输出" : sid));
-        if (ksc.length() > 0) say("[i] ksud: " + ksc);
-        if (ok) {
-            /* v8.7: 收尾把 SELinux 从 permissive 恢复 Enforcing；若 su 验证失败自动回退 permissive */
-            String enf = tidy(sh2(15000, hup, "-c", "echo 1 > /sys/fs/selinux/enforce 2>/dev/null; getenforce 2>/dev/null"));
-            if (enf.length() > 0) say("[i] SELinux 收尾: " + enf);
-            if (enf.toLowerCase().contains("enforcing")) {
-                String sid2 = tidy(sh2(15000, hup, "-c", "/data/adb/su -c id"));
-                if (!sid2.contains("uid=0")) {
-                    sh2(10000, hup, "-c", "echo 0 > /sys/fs/selinux/enforce 2>/dev/null");
-                    say("[!] Enforcing 后 su 验证未通过，已回退 permissive（不影响本次 root）");
-                } else {
-                    sid = sid2;
-                }
-            }
-            step(5, ST_DONE, "su uid=0" + (ksc.length() > 0 ? " · " + ksc : ""));
-            setProg(100, "KSU 提权完成");
-            say("[OK] KSU 提权完成 —— 打开 KernelSU 管理器应显示 工作中[越狱模式]");
-            openKsuManager();   /* v8.3: 成功 → 自动拉起 KernelSU 管理器 */
-        } else {
-            say("[E-KSU-VERIFY] /data/adb/su 未返回 uid=0 —— 向上翻日志");
-            step(5, ST_FAIL, "/data/adb/su 未返回 uid=0");
-            setProg(0, "失败");
-        }
-        syncDiagLocal();
     }
 
     /* v6.1: kernelsu 已加载时只做状态确认（用户态验证），不再重复加载/exploit */
@@ -1783,9 +1615,12 @@ public class MainActivity extends Activity {
         }
     }
 
+/* v9.0: 主流程 = 状态快照 → 干净开局门禁 → Shizuku shell 单通道。
+       只走 Shizuku（同 adb shell 的 shell 域）；app 域 exploit 兜底 / app 域 hu 通道已删。
+       同一次开机只允许跑一发：试过 / 有残留 → 自动重启换开机。 */
     void doRootInner() throws Exception {
         say("===== 一键提权开始 " + FULL_FMT.format(new java.util.Date()) + " | 开机 " + uptimeSec() + "s =====");
-        say("[i] 方案 = KSU（越狱模式）");
+        say("[i] 方案 = KSU（越狱模式）· 单通道 = Shizuku shell 域");
         say("[i] Shizuku 检测: " + shizukuState()); /* v6.1: Shizuku 权限检测 */
 
         /* v8.1: 设备/系统白名单校验 —— 只认 LIO-AN00 + HarmonyOS 4.2.0.136，不是就拒绝执行 */
@@ -1795,70 +1630,62 @@ public class MainActivity extends Activity {
         say("[i] 设备: " + devModel + " | " + devDisplay + " | Android " + devRelease
             + " (API " + devSdk + ") | 内核 " + (devKernel.length() > 0 ? devKernel : "未知"));
         if (!devOk) {
-            say("[E-DEVICE] 设备不适配，拒绝执行：" + devWhy);
-            step(0, ST_FAIL, devWhy);
-            setProg(0, "设备不适配，拒绝执行");
+            fail(null, 0, "E-DEVICE", "设备不适配，拒绝执行：" + devWhy, devWhy, false);
             return;
         }
         step(0, ST_DONE, devModel + " / " + sysVer());
 
-        /* v8.7: 同一次开机里 loader 超时卡死过 → 再点只会继续卡在 init_module，必须换一次开机 */
-        if (loadHungThisBoot()) {
-            say("[E-BOOT-HUNG] 上次加载 kernelsu.ko 超时（60s 无返回），本次开机内核模块状态未复位。");
-            say("[i] 请不要继续点【一键提权】；重启手机 → 重开 Shizuku server → 再提权。");
-            step(4, ST_FAIL, "上次加载卡死：重启手机后再试");
-            setProg(0, "失败：本次开机已卡死过，重启后再试");
-            return;
-        }
-
         step(1, ST_RUNNING, "解压 / 同步 payload ...");
         ensurePayload();
         step(1, ST_DONE, "cve.so " + CVE_SIZE + "B · payload " + PAYLOAD_VER);
-        File hu = new File(pl, "hu");
 
-        setProg(5, "清理旧状态");
-        say("[1/4] 清理旧状态 ...");
-        new File(pl, ".cve_miscfops_poison").delete();
-        new File(pl, "exp.log").delete();
-
-        say("[2/4] 探测 root 通道 ...");
-        boolean huOk = false, rooted;
-        if (sh(30000, hu.getPath(), "-c", "id") == 0) {
-            say("[i] root 通道 = hu relay（exploit 通道存活）");
-            rooted = true; huOk = true;
-        } else {
-            String su = suBin();
-            if (su != null && sh(30000, su, "-c", "id") == 0) {
-                say("[i] root 通道 = su（" + su + "）—— root 已就位");
-                rooted = true;
-            } else {
-                rooted = false;
-            }
-        }
-        /* v6.1: kernelsu 模块已加载（脚本/电脑侧激活过）= 越狱模式在线，绝不再跑 exploit */
+        /* ---------- v9.0: 状态快照 ---------- */
+        IShizukuService svc = zsvcQuiet();
+        String bid = bootId();
+        long up = uptimeSec();
         boolean ksuLoaded = tidy(sh2(10000, "sh", "-c", "grep -c '^kernelsu ' /proc/modules 2>/dev/null")).startsWith("1");
-        if (ksuLoaded) say("[i] 检测到 kernelsu 模块已加载（KernelSU 越狱模式在线）");
-        if (ksuLoaded) {
+        File hu = new File(pl, "hu");
+        boolean huAlive = sh(15000, hu.getPath(), "-c", "id") == 0;
+        String su = suBin();
+        boolean suAlive = su != null && sh(15000, su, "-c", "id") == 0;
+        boolean tried = triedThisBoot();
+        String ash = svc != null ? tidy(zsh2(svc, "ls /dev 2>/dev/null | grep -c '^ashmem'")) : "?";
+        say("[snap] boot=" + bid + " | 开机=" + up + "s | Shizuku=" + (svc != null ? "在线" : "离线")
+            + " | ksu=" + ksuLoaded + " | hu=" + huAlive + " | su=" + suAlive
+            + " | 本次开机已试过=" + tried + " | /dev/ashmem 节点=" + ash);
+
+        /* 已经成功在线（ksu 模块在 + su 返回 uid=0）→ 只做验证，不再折腾 */
+        String suIdSh = svc != null ? zsh2(svc, "/data/adb/su -c id 2>&1") : null;
+        boolean suNow = suAlive || (suIdSh != null && suIdSh.contains("uid=0"));
+        if (ksuLoaded && suNow) {
             step(2, ST_SKIP, "KernelSU 已在线，无需部署");
             step(3, ST_SKIP, "KernelSU 已在线，无需 exploit");
-            if (huOk) {
-                say("[4/4] KSU 激活（hu 通道存活：重装用户态 + 验证）...");
-                doKsuLocal();
-            } else {
-                IShizukuService svc = zsvc();
-                ksuVerifyOnly(svc);
-                if (svc != null) syncDiag(svc); else syncDiagLocal();
+            ksuVerifyOnly(svc);
+            if (svc != null) syncDiag(svc); else syncDiagLocal();
+            return;
+        }
+        if (ksuLoaded) {
+            /* 模块在但 su 还没配好 = 半截状态 */
+            if (svc == null) {
+                say("[i] kernelsu 模块已加载，但 Shizuku 离线、su 也验证不了 —— 打开 KernelSU 管理器确认；要重新验证请激活 Shizuku 再点");
+                step(2, ST_SKIP, "KernelSU 已在线（无法验证）");
+                step(3, ST_SKIP, "KernelSU 已在线（无法验证）");
+                setProg(100, "KSU 已在线（未验证）");
+                return;
             }
+            fail(svc, 1, "E-NOT-CLEAN", "kernelsu 模块在、但 su 还不可用（半截状态）—— 换一次干净开机", "KSU 半截状态：自动重启后再来", true);
             return;
         }
 
-        if (!rooted) {
-            IShizukuService svc = zsvc();
-            if (svc != null) {
-                say("[3/4] 走 Shizuku 通道（shell 域 exploit）...");
-                doRootShizuku(svc);
-                return;
-            }
+        /* 不干净：同一次开机已经试过 / hu 残留 → 自动重启换干净开机 */
+        if (tried || huAlive) {
+            fail(svc, 1, "E-NOT-CLEAN", "本次开机已经跑过或有残留（已试过=" + tried + " hu=" + huAlive
+                + "）—— 换一次干净开机", "本次开机已试过/有残留：自动重启后再来", true);
+            return;
+        }
+
+        /* Shizuku 门禁：唯一通道 */
+        if (svc == null) {
             try {
                 if (Shizuku.pingBinder()) {
                     say("[3/4] Shizuku 在线但未授权 —— 弹窗请求授权 ...");
@@ -1867,51 +1694,26 @@ public class MainActivity extends Activity {
                     say("[i] 请在弹窗点【允许】，授权后自动继续");
                     return;
                 }
-            } catch (Throwable t) {
-                say("[i] Shizuku 不可用: " + t.getMessage());
-            }
-
-            say("[3/4] 无 Shizuku —— app 域 exploit 兜底（冷启动大概率卡 tracefs EACCES）...");
-            step(2, ST_SKIP, "无 Shizuku，走 app 域直跑");
-            step(3, ST_RUNNING, "app 域 exploit（CVE-2026-43499）...");
-            probeTracefs();
-            String[] env = {
-                "LD_PRELOAD=" + new File(pl, "cve.so").getPath(),
-                "TMPDIR=" + cache.getPath()
-            };
-            int rc = shEnv(600000, env, "/system/bin/sh", "-c",
-                "cd '" + pl.getPath() + "' && " + TAG_ENV + " /system/bin/true");
-            say("[i] exploit 退出码 " + rc);
-            rooted = sh(30000, hu.getPath(), "-c", "id") == 0;
-            if (!rooted) {
-                say("[E-ROOT-VERIFY] app 域 exploit 未拿到 root");
-                step(3, ST_FAIL, "app 域 exploit 未拿到 root");
-                setProg(0, "失败");
-                syncDiagLocal();
-                return;
-            }
-            step(3, ST_DONE, "hu relay 拿到 uid=0");
-        } else {
-            /* hu relay / su 已就绪（rooted=true）：无需部署与 exploit，直接进 KSU 激活 */
-            step(2, ST_SKIP, "root 通道已就绪，无需部署");
-            step(3, ST_SKIP, "root 通道已就绪，无需 exploit");
+            } catch (Throwable t) { say("[i] Shizuku 不可用: " + t.getMessage()); }
+            fail(null, 2, "E-SHIZUKU", "Shizuku 不在线 —— 只走 Shizuku shell 通道（同 adb shell 的 shell 域），请先激活 Shizuku 再点【一键提权】", "Shizuku 未激活：请先激活 Shizuku", false);
+            return;
         }
 
-        say("[4/4] KSU 激活 ...");
-        /* v8.9: 只要 Shizuku 还在，就走 Shizuku shell 通道的 KSU 激活（doKsuShizuku）。
-           实测：Shizuku 通道加载 kernelsu.ko 4/4 成功；app 域 hu 通道 5 次里 3 次卡死在 init_module（i 开头那句）。
-           只有 Shizuku 不在 / shell 域 payload 不全时，才退回 app 域 hu 通道（doKsuLocal）。 */
-        IShizukuService svcK = zsvcQuiet();
-        if (svcK != null) {
-            String wdok = tidy(zsh2(svcK, "wc -c < " + WD + "/ksu/load_ko_lio_tas 2>/dev/null | tr -d ' '"));
-            if (String.valueOf(PAYLOAD_SIZES[3]).equals(wdok)) {
-                say("[i] Shizuku 在线 → 走 Shizuku shell 通道做 KSU 激活");
-                doKsuShizuku(svcK);
-                return;
+        /* 开机冷却：距开机不到 60s → 等满再开打（首发命中率最高） */
+        if (up < 60) {
+            say("[i] 开机才 " + up + "s —— 等满 60s 再开始 ...");
+            step(2, ST_RUNNING, "等待开机满 60 秒（冷却）...");
+            while (uptimeSec() < 60) {
+                setProg(8, "冷却中：开机 " + uptimeSec() + "s / 60s");
+                Thread.sleep(1000);
             }
-            say("[i] Shizuku 在线但 shell 域 payload 不完整（load_ko_lio_tas=" + wdok + "）→ 走 app 域 hu 通道");
         }
-        doKsuLocal();
+
+        /* 标记：本次开机已开打（同一次开机再来 → E-NOT-CLEAN 自动重启） */
+        markTriedThisBoot();
+
+        say("[3/4] 走 Shizuku 通道（shell 域 exploit）...");
+        doRootShizuku(svc);
     }
 
     /* ==================== v8.4: 一键重启 ==================== */
@@ -1936,6 +1738,19 @@ public class MainActivity extends Activity {
     void autoRebootAfterFail(String why) {
         say("[i] " + why + " → 自动重启手机；开机后重新激活 Shizuku，再点【一键提权】");
         try { doReboot(); } catch (Throwable t) { say("[E-REBOOT] 自动重启失败: " + t); }
+    }
+
+    /* v9.0: 统一失败出口 —— 所有失败都走这里：
+       打错误码 → 步骤标红 → 进度 0% → 存日志 → reboot=true 的按失败表自动重启。
+       随机类（CFI 失败 / 超时 / 没拿到 root / 加载失败）→ reboot=true；
+       代码类（部署校验、安装校验、Shizuku 没开）→ reboot=false。 */
+    void fail(IShizukuService svc, int stepIdx, String code, String msg, String uiMsg, boolean reboot) {
+        say("[" + code + "] " + msg);
+        String ui = (uiMsg == null || uiMsg.length() == 0) ? code : uiMsg;
+        if (stepIdx >= 0) step(stepIdx, ST_FAIL, ui);
+        setProg(0, "失败：" + ui);
+        if (svc != null) syncDiag(svc); else syncDiagLocal();
+        if (reboot) autoRebootAfterFail(code + " · " + ui);
     }
 
     /* 一键重启（v8.8）：① Shizuku shell（同 adb shell 的 shell 域，直接 reboot） → ② su
