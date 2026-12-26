@@ -2,6 +2,11 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.4（versionCode 31）— 2026-12-26
+
+- 深度审查修复：`.attempt_boot_id` 从 payload/ 挪到 `getFilesDir()` 根目录（不被 `ensurePayload` 的 `delTree(pl)` 顺带清掉）；界面日志 TextView 超 15 万字符砍最旧一半；启动日志两行过时文案（「通道优先级: hu relay > su > Shizuku > exploit」→「唯一通道 = Shizuku shell 域」）
+- 本地未发布构建：7,336,948 B，sha256 `7d0a7126742b385e23f9d193ac8d7720c8ba2678c3f78fdd53254c15b7fd0897`
+
 ## v9.3（versionCode 30）— 2026-12-26
 
 - 修 `sh2` 可能永久卡死：reader 线程超时 + `waitFor(1500ms)` 兜底（老实现 `readLine()` 阻塞没超时）

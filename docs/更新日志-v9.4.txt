@@ -1,0 +1,18 @@
+LY提权 v9.4（com.lio.oneroot, versionCode 31, versionName 9.4）  2026-12-26
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[深度检查后修的问题]
+1) .attempt_boot_id 放错地方：放在 payload/ 里 → ensurePayload 一旦 delTree(pl)（payload 校验不过/版本变）
+   标记就被清掉 → 同一次开机会被当成干净开局
+   → 移到 getFilesDir() 根目录（attemptMarkFile()），与 payload 目录解耦
+2) 界面日志 TextView 没封顶：病态日志量大，TextView 文本无限涨会拖 UI
+   → 超 150,000 字符砍最旧一半（留最近约 75,000）
+3) 启动日志里两行过时文案（还写着「通道优先级: hu relay > su > Shizuku > exploit」「电脑 adb 启动 Shizuku server…」）
+   → 改成「唯一通道 = Shizuku shell 域（需 Shizuku 在线 + 已授权）」+ 通用用法提示
+
+[版本]
+- versionCode 30 → 31，versionName 9.3 → 9.4；签名不变（CN=oneroot）
+- payload 未动（PAYLOAD_VER 仍 8.8）
+- 本地构建（未发布）：7,336,948 B，sha256 7d0a7126742b385e23f9d193ac8d7720c8ba2678c3f78fdd53254c15b7fd0897

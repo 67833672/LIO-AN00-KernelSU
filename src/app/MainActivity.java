@@ -156,15 +156,17 @@ public class MainActivity extends Activity {
     }
     void clearLoadHung() { new File(pl, HANG_MARK).delete(); }
 
-    /* v9.0: 本次开机是否已经开打过（记 boot_id）—— 同一次开机只允许跑一发，脏了自动重启换开机 */
+    /* v9.0: 本次开机是否已经开打过（记 boot_id）—— 同一次开机只允许跑一发，脏了自动重启换开机
+       v9.4: 标记放 getFilesDir() 根目录（不放 payload/ 里 —— ensurePayload 的 delTree(pl) 会把标记连锅端） */
     static final String ATTEMPT_MARK = ".attempt_boot_id";
+    File attemptMarkFile() { return new File(getFilesDir(), ATTEMPT_MARK); }
     boolean triedThisBoot() {
         String cur = bootId();
-        return cur.length() > 0 && cur.equals(readTxt(new File(pl, ATTEMPT_MARK)));
+        return cur.length() > 0 && cur.equals(readTxt(attemptMarkFile()));
     }
     void markTriedThisBoot() {
         String cur = bootId();
-        if (cur.length() > 0) writeTxt(new File(pl, ATTEMPT_MARK), cur);
+        if (cur.length() > 0) writeTxt(attemptMarkFile(), cur);
     }
 
     @Override public void onCreate(Bundle b) {
@@ -433,8 +435,8 @@ public class MainActivity extends Activity {
         });
 
         say("[i] LY提权 · lyj · payload=" + pl.getPath());
-        say("[i] 通道优先级: hu relay > su > Shizuku > exploit");
-        say("[i] 用法: 电脑 adb 启动 Shizuku server 后点【一键提权】");
+        say("[i] 通道: 唯一通道 = Shizuku shell 域（需 Shizuku 在线 + 已授权）");
+        say("[i] 用法: 先启动 Shizuku server（电脑 adb / 甲壳虫 / 无线调试）并授权，再点【一键提权】");
         say("[i] 若弹 Shizuku 授权窗，点【允许】即可自动继续");
         say("[i] 每次提权的成败日志自动存 /sdcard/OneRoot/，右上角【保存日志】可另存");
 
@@ -754,7 +756,16 @@ public class MainActivity extends Activity {
             if (s.contains("module loaded OK")) loaderModuleLoaded = true;
         }
         h.post(() -> {
-            if (log != null) log.append(line + "\n");
+            if (log != null) {
+                /* v9.4: 界面日志 TextView 也封顶 —— 病态日志量大，控件文本无限涨会拖 UI */
+                if (log.length() > 150000) {
+                    String all2 = log.getText().toString();
+                    int cut = all2.length() - 75000;
+                    int nl = all2.indexOf('\n', cut);
+                    log.setText(nl > 0 ? all2.substring(nl + 1) : all2.substring(cut));
+                }
+                log.append(line + "\n");
+            }
             if (logScroll != null && logScroll.getVisibility() == View.VISIBLE)
                 logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
         });
