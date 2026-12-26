@@ -1673,13 +1673,13 @@ public class MainActivity extends Activity {
                 setProg(100, "KSU 已在线（未验证）");
                 return;
             }
-            fail(svc, 1, "E-NOT-CLEAN", "kernelsu 模块在、但 su 还不可用（半截状态）—— 换一次干净开机", "KSU 半截状态：自动重启后再来", true);
+            fail(svc, 0, "E-NOT-CLEAN", "kernelsu 模块在、但 su 还不可用（半截状态）—— 换一次干净开机", "KSU 半截状态：自动重启后再来", true);
             return;
         }
 
         /* 不干净：同一次开机已经试过 / hu 残留 → 自动重启换干净开机 */
         if (tried || huAlive) {
-            fail(svc, 1, "E-NOT-CLEAN", "本次开机已经跑过或有残留（已试过=" + tried + " hu=" + huAlive
+            fail(svc, 0, "E-NOT-CLEAN", "本次开机已经跑过或有残留（已试过=" + tried + " hu=" + huAlive
                 + "）—— 换一次干净开机", "本次开机已试过/有残留：自动重启后再来", true);
             return;
         }

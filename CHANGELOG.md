@@ -10,7 +10,7 @@
 - 门禁：本次开机试过（`.attempt_boot_id` 记 boot_id）/ hu 残留 / ksu 半截 → `E-NOT-CLEAN` 自动重启；已在线（ksu+su uid=0）→ 只 ksuVerifyOnly；开机 <60s 先冷却
 - 新增统一失败出口 `fail(svc, step, code, msg, ui, reboot)`：所有失败分支改走它；失败表见 `docs/更新日志-v9.0.txt`
 - 保留 v8.9/v8.10 修复：exploit completed 即走、Shizuku 优先、zsh2 waitFor 超时、致命失败自动重启
-- APK 7,332,852 B，sha256 `8b15c392b0ed3ac972bab670071d55fadd2ff5d3ae44dc57dbbec23cbb198ea9`
+- APK 7,332,852 B，sha256 `d24fca236382a63ec5112f2cdeb5b6aaa70b4e2d8e7f40332cccd312d03f5c28`
 
 ## v8.11（versionCode 26）— 2026-12-26
 

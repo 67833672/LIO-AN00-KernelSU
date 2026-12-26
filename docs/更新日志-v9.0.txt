@@ -34,4 +34,4 @@ LY提权 v9.0（com.lio.oneroot, versionCode 27, versionName 9.0）  2026-12-26
 
 [产物]
 - APK：7,332,852 B
-- SHA-256：8b15c392b0ed3ac972bab670071d55fadd2ff5d3ae44dc57dbbec23cbb198ea9
+- SHA-256：d24fca236382a63ec5112f2cdeb5b6aaa70b4e2d8e7f40332cccd312d03f5c28
