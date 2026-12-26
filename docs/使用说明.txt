@@ -7,7 +7,7 @@ LIO-AN00（华为 Mate 30 Pro 5G）KernelSU 临时提权 — 所需文件包（v
 
 文件清单
 --------
-apk\LY提权-v9.0.apk       手机端一键提权 APP（versionCode 27，内置同一套 payload）
+apk\LY提权-v9.0.apk       手机端一键提权 APP —— 【正在修复，暂不提供，已从仓库删掉】
 apk\KernelSU-manager.apk   KernelSU 管理器 v3.3.2（UAPI7）
 payload\                   提权载荷（手动/脚本提权时用，和 APP 内置的是同一套）：
     cve.so                         CVE-2026-43499 exploit（repro 版，CFI 问题已修）
@@ -24,7 +24,7 @@ payload\                   提权载荷（手动/脚本提权时用，和 APP �
 
 怎么用
 ------
-1) 手机装 apk\LY提权-v9.0.apk：提示有风险点「继续安装」→ 勾选「已了解…」→「继续安装」→ 输华为帐号密码。
+1) 【LY提权 APK 正在修复，暂不提供】修好后：手机装 apk\LY提权-v9.0.apk：提示有风险点「继续安装」→ 勾选「已了解…」→「继续安装」→ 输华为帐号密码。
    v8.7~v8.11 可直接覆盖安装（同签名）；v8.6 及更早版本要先卸载。
 2) 打开「LY提权」，点【一键提权】，等它跑完。过程中保持 APP 在前台，别划掉后台。
 3) 装 apk\KernelSU-manager.apk，打开后应显示「工作中 [越狱模式]」。

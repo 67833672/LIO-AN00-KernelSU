@@ -1,0 +1,28 @@
+LY提权 v9.1（com.lio.oneroot, versionCode 28, versionName 9.1）  2026-12-26
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[新增] 病态式日志 —— 只要是「它自己的东西」就写进日志
+1) 命令进出全记录（4 个执行入口都包了壳）：
+   - [cmd:sh]   (ms) $ 命令… → ← rc=… (ms)
+   - [cmd:sh2]  (ms) $ 命令… → ← 耗时 · N 字符 + [out:sh2] 输出
+   - [cmd:zsh]  (ms) $ 命令… → ← rc=… (ms)     （输出本来就逐行 say）
+   - [cmd:zsh2] (ms) $ 命令… → ← 耗时 · N 字符 + [out:zsh2] 输出
+   输出折成一行、超过 1500 字截断（clipLog）
+2) [step] 每次步骤状态变化都写一行：#序号 进行中/完成/失败/跳过/待执行 · 详情
+3) [env] 环境快照（logEnvSnapshot）—— 每次一键提权开打前打一段：
+   - APP：包名 / versionName / versionCode / pid / uid / files 目录
+   - 机器：机型 / 品牌 / 设备 / 系统 / Android 版本 / API / ABI / 内核
+   - boot_id / 开机秒数 / 本次开机已试过 / loadHung / Shizuku 状态
+   - getprop: model / display / release / sdk
+   - /proc/modules 的 kernelsu 行、kptr_restrict、randomize_va_space
+   - KernelSU 管理器 userId、payloadBad（内部 payload 校验结果）
+   - Shizuku 在线时：/data/local/tmp、/dev/ashmem*、/dev/.hagisk_dev、/data/adb、SELinux 状态 + sig_enforce
+   - payload 目录文件清单（文件名 + 字节数）
+4) 原有 [snap] 快照行保留（boot / 开机 / Shizuku / ksu / hu / su / 已试过 / ashmem 节点数）
+
+[版本]
+- versionCode 27 → 28，versionName 9.0 → 9.1；签名不变（CN=oneroot）
+- payload 未动（PAYLOAD_VER 仍 8.8）
+- 本地构建（未发布）：7,336,948 B，sha256 2939ca1e80728772bbc6b1be1449596ea1327e5426a7737c3281f331f9596473

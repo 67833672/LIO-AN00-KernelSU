@@ -683,6 +683,9 @@ public class MainActivity extends Activity {
         if (st == ST_RUNNING) stepCur = idx;
         else if (stepCur == idx) stepCur = -1;
         final int i = idx;
+        String stName = st == ST_RUNNING ? "进行中" : st == ST_DONE ? "完成" : st == ST_FAIL ? "失败"
+            : st == ST_SKIP ? "跳过" : "待执行";
+        say("[step] #" + (idx + 1) + " " + stName + " · " + (detail == null ? "" : detail));
         h.post(() -> renderStep(i));
     }
 
@@ -1050,9 +1053,74 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
+    /* v9.1: 病态日志的裁剪工具 —— 折成一行、过长截断 */
+    String clipLog(String s) {
+        if (s == null) return "null";
+        String one = s.replace("\r", "").replace("\n", " ⏎ ");
+        return one.length() <= 1500 ? one : one.substring(0, 1500) + " …(共" + one.length() + "字)";
+    }
+
+    /* v9.1: 病态日志 —— 把当前设备/系统/环境里能读到的「它自己的东西」全部写进日志 */
+    void logEnvSnapshot(IShizukuService svc) {
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            say("[env] app=" + getPackageName() + " v" + pi.versionName + " (" + pi.versionCode + ")"
+                + " | pid=" + android.os.Process.myPid() + " | uid=" + android.os.Process.myUid()
+                + " | files=" + getFilesDir());
+        } catch (Throwable t) { say("[env] 包信息读取失败: " + t); }
+        say("[env] 机型=" + android.os.Build.MODEL + " | 品牌=" + android.os.Build.BRAND
+            + " | 设备=" + android.os.Build.DEVICE + " | 系统=" + android.os.Build.DISPLAY
+            + " | Android " + android.os.Build.VERSION.RELEASE + " API " + android.os.Build.VERSION.SDK_INT
+            + " | ABI=" + (android.os.Build.SUPPORTED_ABIS.length > 0 ? android.os.Build.SUPPORTED_ABIS[0] : "?")
+            + " | 内核=" + System.getProperty("os.version"));
+        say("[env] boot_id=" + bootId() + " | 开机=" + uptimeSec() + "s | 本次开机已试过=" + triedThisBoot()
+            + " | loadHung=" + loadHungThisBoot() + " | Shizuku=" + shizukuState());
+        try {
+            say("[env] getprop: model=" + tidy(sh2(3000, "getprop", "ro.product.model"))
+                + " | display=" + tidy(sh2(3000, "getprop", "ro.build.display.id"))
+                + " | release=" + tidy(sh2(3000, "getprop", "ro.build.version.release"))
+                + " | sdk=" + tidy(sh2(3000, "getprop", "ro.build.version.sdk")));
+            say("[env] /proc/modules kernelsu: " + clipLog(tidy(sh2(3000, "sh", "-c",
+                "grep '^kernelsu ' /proc/modules 2>/dev/null || echo (无)"))));
+            say("[env] kptr_restrict=" + tidy(sh2(3000, "cat", "/proc/sys/kernel/kptr_restrict"))
+                + " | randomize_va_space=" + tidy(sh2(3000, "cat", "/proc/sys/kernel/randomize_va_space")));
+            say("[env] KernelSU 管理器: " + clipLog(tidy(sh2(3000, "sh", "-c",
+                "dumpsys package " + KSU_MGR_PKG + " 2>/dev/null | grep -m1 userId= || echo (未安装)"))));
+            String pb = payloadBad(pl);
+            say("[env] payloadBad(内部)=" + (pb == null ? "OK" : pb));
+        } catch (Throwable t) { say("[env] sh2 读环境异常: " + t); }
+        if (svc != null) {
+            try {
+                say("[env] /data/local/tmp: " + clipLog(tidy(zsh2(svc, "ls -la /data/local/tmp 2>&1 | head -40"))));
+                say("[env] /dev/ashmem*: " + clipLog(tidy(zsh2(svc, "ls -l /dev 2>/dev/null | grep ashmem || echo (无)"))));
+                say("[env] /dev/.hagisk_dev: " + clipLog(tidy(zsh2(svc, "ls -la /dev/.hagisk_dev 2>&1 | head -10"))));
+                say("[env] /data/adb: " + clipLog(tidy(zsh2(svc, "ls -la /data/adb 2>&1 | head -20"))));
+                say("[env] SELinux=" + tidy(zsh2(svc, "getenforce 2>&1"))
+                    + " | sig_enforce=" + tidy(zsh2(svc, "cat /sys/module/module/parameters/sig_enforce 2>&1")));
+            } catch (Throwable t) { say("[env] zsh2 读环境异常: " + t); }
+        } else {
+            say("[env] Shizuku 离线 —— 跳过 shell 域环境项");
+        }
+        try {
+            File[] fs = pl.listFiles();
+            StringBuilder sb = new StringBuilder();
+            if (fs != null) for (File f : fs) sb.append(f.getName()).append(f.isDirectory() ? "/ " : "(" + f.length() + "B) ");
+            say("[env] payload 目录=" + pl.getPath() + " : " + sb);
+        } catch (Throwable t) { say("[env] payload 列目录失败: " + t); }
+    }
+
     /* ==================== app 域本地执行 ==================== */
 
+    /* v9.1: 病态日志 —— 每条 app 域命令进出都写日志 */
     int sh(long timeoutMs, String... cmd) throws Exception {
+        say("[cmd:sh] (" + timeoutMs + "ms) $ " + clipLog(java.util.Arrays.toString(cmd)));
+        long t0 = System.currentTimeMillis();
+        int rc = shRaw(timeoutMs, cmd);
+        say("[cmd:sh] ← rc=" + rc + " (" + (System.currentTimeMillis() - t0) + "ms)");
+        return rc;
+    }
+
+    int shRaw(long timeoutMs, String... cmd) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.redirectErrorStream(true);
         return runPb(pb, timeoutMs);
@@ -1082,6 +1150,15 @@ public class MainActivity extends Activity {
 
     /* 静默执行取输出 */
     String sh2(long timeoutMs, String... cmd) {
+        say("[cmd:sh2] (" + timeoutMs + "ms) $ " + clipLog(java.util.Arrays.toString(cmd)));
+        long t0 = System.currentTimeMillis();
+        String r = sh2Raw(timeoutMs, cmd);
+        say("[cmd:sh2] ← " + (System.currentTimeMillis() - t0) + "ms · " + (r == null ? "null/异常" : r.length() + "字符"));
+        if (r != null && r.length() > 0) say("[out:sh2] " + clipLog(r));
+        return r;
+    }
+
+    String sh2Raw(long timeoutMs, String... cmd) {
         try {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
@@ -1141,6 +1218,14 @@ public class MainActivity extends Activity {
 
     /* Shizuku shell 执行，输出进日志区 */
     int zsh(long timeoutMs, IShizukuService svc, String cmd) throws Exception {
+        say("[cmd:zsh] (" + timeoutMs + "ms) $ " + clipLog(cmd));
+        long t0 = System.currentTimeMillis();
+        int rc = zshRaw(timeoutMs, svc, cmd);
+        say("[cmd:zsh] ← rc=" + rc + " (" + (System.currentTimeMillis() - t0) + "ms)");
+        return rc;
+    }
+
+    int zshRaw(long timeoutMs, IShizukuService svc, String cmd) throws Exception {
         IRemoteProcess rp = svc.newProcess(
             new String[]{"/system/bin/sh", "-c", cmd}, null, "/");
         BufferedReader r = new BufferedReader(new InputStreamReader(
@@ -1180,6 +1265,15 @@ public class MainActivity extends Activity {
     String zsh2(IShizukuService svc, String cmd) { return zsh2t(svc, cmd, 15000); }
 
     String zsh2t(IShizukuService svc, String cmd, long timeoutMs) {
+        say("[cmd:zsh2] (" + timeoutMs + "ms) $ " + clipLog(cmd));
+        long t0 = System.currentTimeMillis();
+        String r = zsh2tRaw(svc, cmd, timeoutMs);
+        say("[cmd:zsh2] ← " + (System.currentTimeMillis() - t0) + "ms · " + (r == null ? "null/超时" : r.length() + "字符"));
+        if (r != null && r.length() > 0) say("[out:zsh2] " + clipLog(r));
+        return r;
+    }
+
+    String zsh2tRaw(IShizukuService svc, String cmd, long timeoutMs) {
         try {
             final IRemoteProcess rp = svc.newProcess(
                 new String[]{"/system/bin/sh", "-c", cmd}, null, "/");
@@ -1653,6 +1747,9 @@ public class MainActivity extends Activity {
         say("[snap] boot=" + bid + " | 开机=" + up + "s | Shizuku=" + (svc != null ? "在线" : "离线")
             + " | ksu=" + ksuLoaded + " | hu=" + huAlive + " | su=" + suAlive
             + " | 本次开机已试过=" + tried + " | /dev/ashmem 节点=" + ash);
+
+        /* v9.1: 病态日志 —— 环境和它自己的东西全写日志 */
+        logEnvSnapshot(svc);
 
         /* 已经成功在线（ksu 模块在 + su 返回 uid=0）→ 只做验证，不再折腾 */
         String suIdSh = svc != null ? zsh2(svc, "/data/adb/su -c id 2>&1") : null;

@@ -2,6 +2,12 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.1（versionCode 28）— 2026-12-26
+
+- 病态式日志：命令进出（`[cmd:sh]` / `[cmd:sh2]` / `[cmd:zsh]` / `[cmd:zsh2]` + 耗时 + 输出 `[out:*]`）、`[step]` 状态变化、`[env]` 环境快照（APP/机型/内核/boot_id/Shizuku/getprop/modules/kptr_restrict/管理器 uid/payloadBad/tmp/ashmem/hagisk_dev/data-adb/SELinux/payload 清单）全写进日志
+- APK 暂不提供：仓库已删掉 `apk/LY提权-v9.0.apk`，等修好再放
+- 本地未发布构建：7,336,948 B，sha256 `2939ca1e80728772bbc6b1be1449596ea1327e5426a7737c3281f331f9596473`
+
 ## v9.0（versionCode 27）— 2026-12-26
 
 - **减法重构**：单通道（只走 Shizuku shell 域）+ 状态快照门禁 + 统一失败出口
