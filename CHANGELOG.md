@@ -1,0 +1,53 @@
+# 更新日志
+
+> LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
+
+## v8.6（versionCode 21）— 2026-12-26
+
+- 改名：一键Root / 一键提权 → 「LY提权」（桌面图标、界面大标题、启动日志第一行）
+- 加入 `lyj` 标记：源码注释、常量 `LYJ_MARK="lyj"`
+- 加入签名校验 `lyjOfficial()`：读自己 APK 的签名证书 SHA-256，和官方值比对；不一致弹「签名校验失败：非官方改包」并退出，提权入口另有 `lyjGuard()` 兜底。重签的改包装上也跑不起来
+- APK 7,164,916 B，sha256 `306b47dc2bd87dd6…`
+
+## v8.5（versionCode 20）— 2026-12-25
+
+- 日志目录从 Download 改到自建文件夹 `/sdcard/OneRoot/`：
+  - `oneroot-<时间>-成功|失败.log`（每次提权结束自动存）
+  - `diag.log`、`exp.log`
+- 写入通道依次尝试：App 直写 → Shizuku shell cp → su cp → hu relay cp；全失败退回 `Android/data/com.lio.oneroot/files/logs/`
+- 右上角【保存日志】手动另存（SAF）保留
+
+## v8.4（versionCode 19）— 2026-12-25
+
+- 新增【重启】按钮（一键重启）：
+  - 通道：hu relay → Shizuku shell（`svc power reboot`）→ su → 提示手动
+- 修复卡在第四步：Shizuku 输出读取加超时（`zsh()` / `zsh2t()` 带 deadline）
+
+## v8.3（versionCode 18）— 2026-12-25
+
+- 提权成功后自动打开 KernelSU 管理器（延迟 1.2s）
+- 步骤清单每步标注默认耗时（提权 6 步 / 检测 5 步）
+
+## v8.2（versionCode 17）— 2026-12-25
+
+- 修实测崩溃：loader CFI 写入失败（半加载）后 App 还继续跑 `ksu_setup.sh` → 内核崩溃重启
+- 监听 loader 输出里的 `cfi stage failed` / `misc_fops mismatch` / `module loaded OK`，CFI 失败直接停在第 5 步返回，不再执行后续
+
+## v8.1（versionCode 16）— 2026-12-25
+
+- 去掉「binder 请求失败」提示（ShizukuManagerProvider 的 SecurityException，对提权无影响）
+- 「运行日志」改为「执行步骤」清单（6 步，状态：待执行 / 进行中 / 完成 / 失败 / 跳过）；详细日志默认折叠
+- 顶部加「当前设备 / 系统」卡片（机型 / 系统 / Android / 内核 / 适配徽章）+ 运行时适配校验：不匹配直接拒绝执行
+- 整页 ScrollView
+
+## v8.0（versionCode 15）— 2026-12-25
+
+- CFI 阶段失败修复：payload 的 `cve.so` 换回 repro 版（2345984B），CVE_SIZE 同步
+- 加 `ulimit -n 65536` 与 `/proc/buddyinfo` 诊断输出
+- 按 Miuix（HyperOS）风格重做界面（纯 View 实现）：状态卡片 + 大号百分比 + 进度条 + 一键提权 / 一键检测按钮 + 日志卡片
+- 新增日志：每次提权结束自动存一份（成功/失败），右上角【保存日志】手动另存
+- 换了新签名密钥（CN=oneroot）
+
+## 更早
+
+v5.x – v7.x：Magisk live 安装路线（`magisk-43499-device.sh`），见另一个仓库 LIO-AN00-Root。

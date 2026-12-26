@@ -1,0 +1,20 @@
+LY提权 v8.6（com.lio.oneroot, versionCode 21）  2026-12-26 云主机构建
+==============================================================
+
+[改名] 一键Root / 一键提权 → 「LY提权」
+- AndroidManifest: android:label="LY提权"（桌面图标名）
+- 界面大标题 tvTitle → "LY提权"
+- 启动日志第一行: "[i] LY提权 · lyj · payload=…"
+
+[新增] lyj 作者标记 + 防改校验
+- 源码文件头/常量/方法处加了 lyj 注释
+- 常量 LYJ_MARK = "lyj"（dex 字符串池里能搜到）
+- 新增 lyjOfficial()：读自己 APK 的签名证书 SHA-256，比对官方值
+    9b20afed786ea37c0e5c3c68ac0c47e1230601f9dd202d84e79b245d61e1edad（ks.ks / CN=oneroot）
+  - onCreate：签名不符 → 弹「签名校验失败：非官方改包（lyj 签名不匹配）」→ 点退出即 finish，界面不跑
+  - doRoot 入口再加 lyjGuard() 兜底：非官方签名直接 [E-SIGN] 拒绝执行
+  → 重签（AOSP 测试证书 / 别人同 CN 证书）的改包（如 KM提权 那种）装上也跑不起来
+
+[其它]
+- versionCode 20→21，versionName 8.5→8.6；签名同 v8.5（ks.ks）→ 可直接覆盖安装
+- APK 7,164,916B，sha256 306b47dc2bd87dd6…

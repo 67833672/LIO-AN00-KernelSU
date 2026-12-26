@@ -1,0 +1,128 @@
+# LIO-AN00 KernelSU 临时提权（越狱模式）
+
+> 华为 Mate 30 Pro 5G（LIO-AN00） · HarmonyOS 4.2.0.136 · Linux 5.10.43 · aarch64
+
+用 CVE-2026-43499 拿内核 root，再以 LKM late-load 方式加载打过补丁的 kernelsu.ko，
+KernelSU 管理器会显示「工作中 [越狱模式]」。
+
+不用解 bootloader，不刷 boot / TWRP，不改系统分区。重启失效，再点一次就行。
+
+## 适配
+
+| 项 | 值 |
+| --- | --- |
+| 机型 | HUAWEI Mate 30 Pro 5G（LIO-AN00） |
+| 系统 | HarmonyOS 4.2.0.136（C00E136R5P4），Android 12 / API 31 |
+| 内核 | Linux 5.10.43 aarch64 |
+| 前提 | 已解锁屏幕；走电脑时要开 USB 调试 |
+
+只在这一个版本上跑通。别的机型 / 系统版本内核偏移不同，不要直接套。
+
+## 每个文件的作用
+
+### apk/
+
+- `LY提权-v8.6.apk` — 手机端提权 APP（包名 `com.lio.oneroot`，versionCode 21）。顶部是设备/系统卡片，【一键提权】走 6 步进度（每步标了默认耗时），【一键检测】查设备 / Root / 框架 / 环境；每次提权结束自动存日志到 `/sdcard/OneRoot/`，右上角可另存。内置的 payload 和本仓库 `payload/` 是同一套，不依赖电脑。
+- `KernelSU-manager.apk` — KernelSU 管理器 v3.3.2（UAPI 7）。提权完打开它，应显示「工作中 [越狱模式]」；su 授权、模块开关也在这里。
+
+### payload/
+
+- `cve.so` — CVE-2026-43499 的 exploit 载荷（2345984B，repro 版）。用 `LD_PRELOAD` 加载到 `/system/bin/true` 里跑，成功后留下 hu 通道。
+- `hu` — exploit 成功后的 root 命令转发器：`hu -c '<命令>'` 以 uid=0 执行。
+- `pc_exploit.sh` — 跑 exploit 的包装脚本（清 `exp.log`、设环境变量、LD_PRELOAD 调 `/system/bin/true`）。
+- `pc_text.sh` — 读 `/proc/kallsyms` 里的 `_text` 地址，用来算 KASLR slide。
+- `pc_muid.sh` — 读 KernelSU 管理器的 uid（加载 ko 时当 `lio_manager_uid` 传）。
+- `ksu/kernelsu_tas_patched_v2.ko` — TAS 版 kernelsu.ko（v3.3.1-32680）的 LIO 偏移补丁版：task_struct 偏移统一 +64（266 处）、signal 2048→2112（2 处），共 268 处。
+- `ksu/load_ko_lio_tas` — 模块加载器：回填符号地址和 slide 进 ko，再 `init_module`（late-load）。
+- `ksu/pc_load.sh` — 用 `<slide> <uid>` 调 `load_ko_lio_tas` 的壳，里头是加载参数（allow_shell / lio_fake_policy / lio_manager_uid / su_path …）。
+- `ksu/ksu_setup.sh` — 用户态安装：写 `/data/adb/su`（su_fdchan），铺 `/data/adb/ksu/bin/{ksud,ksud.real,su_fdchan,busybox}`，建 `/data/adb/ksud` 软链，恢复 `sig_enforce`。
+- `ksu/bin/busybox` — 安装脚本用的小工具集。
+- `ksu/bin/ksud` — ksud 入口壳，`su` 等命令走它。
+- `ksu/bin/ksud.real` — ksud 本体（5.4MB）。
+- `ksu/bin/su_fdchan` — su 本体（fd 通道版）。
+
+### src/app/
+
+- `MainActivity.java` — LY提权 v8.6 的全部源码（单 Activity，无第三方库，只用 android.* API）。
+- `AndroidManifest.xml` — 清单。
+- `build.sh` — 构建脚本（aapt2 → javac → d8 → zipalign → apksigner），要 Android SDK 31 / build-tools 34。
+
+### docs/
+
+- `使用说明.txt` — 文本版使用说明。
+- `更新日志-v8.6.txt` — v8.6 的改动记录。
+
+`CHANGELOG.md` 是 v8.0–v8.6 的改动汇总；`LICENSE` 是 GPL-3.0。
+
+## 使用方法（手机端）
+
+1. 装 `apk/LY提权-v8.6.apk`。华为提示未备案 / 风险时：继续安装 → 输华为帐号密码。
+2. 打开「LY提权」，点【一键提权】，等 6 步跑完：环境校验 → 准备 payload → 部署到 shell 域 → exploit 提权 → 加载 kernelsu.ko → 安装 su / ksud 并验证。exploit 这一般要 20–70 秒。
+3. 装 `apk/KernelSU-manager.apk`，打开后应显示「工作中 [越狱模式]」。
+4. 手机重启后 root 会掉，再点一次【一键提权】。
+
+## 手动流程（adb / shell，脚本失败时照着来）
+
+```
+adb push payload /data/local/tmp/ksu_pkg
+adb shell
+cd /data/local/tmp/ksu_pkg
+chmod 755 hu cve.so pc_exploit.sh pc_text.sh pc_muid.sh ksu/load_ko_lio_tas ksu/pc_load.sh ksu/ksu_setup.sh ksu/bin/*
+
+sh pc_exploit.sh              # 1) 跑 exploit
+./hu -c id                    #    应为 uid=0(root)
+
+./hu -c "sh pc_text.sh"       # 2) 取 _text 地址，slide = _text - 内核链接基址
+./hu -c "sh pc_muid.sh"       # 3) 取 KernelSU 管理器 uid
+
+./hu -c "sh ksu/pc_load.sh <slide> <uid>"                    # 4) 加载 kernelsu.ko
+./hu -c "sh ksu/ksu_setup.sh /data/local/tmp/ksu_pkg/ksu"    # 5) 装 su / ksud
+
+/data/adb/su -c id            # 6) 验证
+/data/adb/su -c "/data/adb/ksu/bin/ksud --self-check"
+```
+
+## 原理（简）
+
+1. `LD_PRELOAD=cve.so /system/bin/true` 跑 CVE-2026-43499，拿到 uid=0，留下 `hu` 转发通道。
+2. 从 kallsyms 读 `_text` 算 KASLR slide（每次开机都会变）。
+3. `load_ko_lio_tas` 回填符号地址和 slide，late-load 加载打过 LIO 偏移补丁的 `kernelsu.ko`。
+4. `ksu_setup.sh` 把 su / ksud 装到 `/data/adb`，KernelSU 管理器就显示「工作中 [越狱模式]」。
+
+## 注意 / 已知问题
+
+- 只验证过 LIO-AN00 + 4.2.0.136 + 内核 5.10.43。
+- exploit 有失败概率（CFI failed 等）：重启手机，开机等 60–80 秒再试；同一次开机不要连续重试。
+- 加载 ko 报 `errno=129`（Key was rejected）：模块签名开关 `sig_enforce` 没清掉，重启重来。
+- 重启后 root 通道断掉是正常的，重新点【一键提权】。
+- 越狱模式会在 `/proc/modules` 留 `kernelsu` 行、`/system/bin/su` 等痕迹；隐藏 / 过检测不在这个仓库范围内。
+- TEE / KeyAttestation 这类检测项是越狱模式固有的，本地压不掉。
+
+## 开源与二创
+
+- 本仓库按 GPL-3.0 开源：可以看、可以改、可以再发。
+- 二创（移植、改界面、修 bug、打包）欢迎，二创后声明是二创、带上本仓库署名和链接就行，见 [二创说明.md](二创说明.md)。
+- 这个仓库本身也是二创，不是从零写的：
+  - 漏洞分析与 exploit 底子：Linuxoid-cn/CVE-2026-43499-Poc-Analysis、x-spy/CVE-2026-43499-popsicle、Colorful-glassblock/duchamp-root；
+  - 越狱模式的内核模块：TAS 版 kernelsu.ko 及 LIO 偏移补丁；
+  - KernelSU 管理器、ksud、ksud.real：来自 KernelSU 项目；
+  - Kirin 990 / 5.10.43 的越狱思路：IonStack-HW、Hagisk、oxf-an10-port 等项目。
+
+## 致谢
+
+- Linuxoid-cn（CVE-2026-43499 公开分析）
+- x-spy、Colorful-glassblock（同漏洞的其他适配）
+- TAS（kernelsu.ko 越狱模式版）
+- KernelSU（weishu / tiann）
+- IonStack-HW、Hagisk、oxf-an10-port（Kirin 990 的 5.10.43 适配）
+- Android NDK / LLVM clang、vmlinux-to-elf
+
+## 免责声明
+
+> 本项目只用于安全研究、漏洞分析和自有设备的学习测试。
+> 未经授权对他人设备提权、入侵或破坏可能违反法律法规，后果自负。
+> 作者不对任何滥用或由此产生的损失负责。使用前请确认你有这台设备的合法处置权。
+
+## License
+
+GPL-3.0，见 [LICENSE](LICENSE)。分发的 KernelSU 组件遵循其上游 GPL-2.0。

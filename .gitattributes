@@ -1,0 +1,8 @@
+* text=auto
+*.sh text eol=lf
+*.so binary
+*.ko binary
+*.apk binary
+payload/hu binary
+payload/ksu/load_ko_lio_tas binary
+payload/ksu/bin/* binary
