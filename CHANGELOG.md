@@ -2,6 +2,15 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v8.7（versionCode 22）— 2026-12-26
+
+- 修「加载 kernelsu.ko 卡死后再点继续卡」：loader 60s 超时（`E-KSU-TIMEOUT`）后按当前 `boot_id` 记标记，同一次开机再点【一键提权】直接报 `E-BOOT-HUNG` 拒绝，提示重启手机后再试；加载成功自动清标记
+- 修「exploit 成功但 hu 转发器没铺成」：检测 `exp.log` 里的 `hu deploy ok=0`，发现即报 `E-HU-DEPLOY` 中止，不再往下加载 ko
+- 收尾把 SELinux 从 permissive 恢复 Enforcing（`echo 1 > /sys/fs/selinux/enforce`），恢复后复验 `su -c id`，失败自动回退 permissive
+- 更换签名证书（新证书 SHA-256 `0dd73c9a16028bf62b29e6592f56fda2fe534ccecc08792632eb986525429d7f`，旧版 v8.6 及以前需先卸载）；`LYJ_SIG_SHA256` 同步更新
+- `docs/更新日志-v8.7.txt` 新增；README / 使用说明补充了超时、hu 部署失败、划后台、`sig_enforce` 误报等已知问题说明
+- APK 7,332,852 B，sha256 `7a1ca5e0ce1e3aa4a44ddbfc7cdc54f50ae53fce1e79aa9968b22c92931de1eb`
+
 ## v8.6（versionCode 21）— 2026-12-26
 
 - 改名：一键Root / 一键提权 → 「LY提权」（桌面图标、界面大标题、启动日志第一行）

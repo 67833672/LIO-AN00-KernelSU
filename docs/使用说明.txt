@@ -1,4 +1,4 @@
-LIO-AN00（华为 Mate 30 Pro 5G）KernelSU 临时提权 — 所需文件包
+LIO-AN00（华为 Mate 30 Pro 5G）KernelSU 临时提权 — 所需文件包（v8.7）
 ==============================================================
 
 适用：LIO-AN00 / HarmonyOS 4.2.0.136 (C00E136R5P4) / 内核 5.10.43
@@ -7,7 +7,7 @@ LIO-AN00（华为 Mate 30 Pro 5G）KernelSU 临时提权 — 所需文件包
 
 文件清单
 --------
-apk\LY提权-v8.6.apk        手机端一键提权 APP（打开点【一键提权】即可，内置同一套 payload）
+apk\LY提权-v8.7.apk        手机端一键提权 APP（versionCode 22，内置同一套 payload）
 apk\KernelSU-manager.apk   KernelSU 管理器 v3.3.2（UAPI7）
 payload\                   提权载荷（手动/脚本提权时用，和 APP 内置的是同一套）：
     cve.so                         CVE-2026-43499 exploit（repro 版，CFI 问题已修）
@@ -24,8 +24,9 @@ payload\                   提权载荷（手动/脚本提权时用，和 APP �
 
 怎么用
 ------
-1) 手机装 apk\LY提权-v8.6.apk：提示有风险点「继续安装」→ 备案未知继续安装 → 输华为帐号密码。
-2) 打开「LY提权」，点【一键提权】，等它跑完。
+1) 手机装 apk\LY提权-v8.7.apk：提示有风险点「继续安装」→ 备案未知继续安装 → 输华为帐号密码。
+   装过 v8.6 或更早版本的先卸载旧版（v8.7 换了签名，不能覆盖安装）。
+2) 打开「LY提权」，点【一键提权】，等它跑完。过程中保持 APP 在前台，别划掉后台。
 3) 装 apk\KernelSU-manager.apk，打开后应显示「工作中 [越狱模式]」。
 4) 手机重启后 root 会掉，再点一次【一键提权】即可。
 
@@ -34,4 +35,9 @@ payload\                   提权载荷（手动/脚本提权时用，和 APP �
 ----
 - 只适配 LIO-AN00 / 4.2.0.136 / 内核 5.10.43。
 - exploit 若失败（CFI failed 等）：重启手机，开机等 60~80 秒后再试；同一次开机里别反复刷。
+- 第 5 步加载 ko 超过 60 秒没反应（日志 E-KSU-TIMEOUT）：本次开机别再点【一键提权】（会报 E-BOOT-HUNG 拒绝），
+  重启手机后再试。
+- 日志出现 rootsvc: hu deploy ok=0（E-HU-DEPLOY）：重启手机后重试。
+- 提权中途划掉后台：前台日志会断，但 shell 域/内核里的流程可能还在；重新打开 APP 再点一次【一键提权】会接着激活。
+- 日志里 `sig_enforce 未清 0` 是 loader 旧提示误报；以 `module loaded OK` / `/proc/modules` 有 kernelsu 为准。
 - 不要改 payload 里的文件名（pc_*.sh 里的路径写死了）。

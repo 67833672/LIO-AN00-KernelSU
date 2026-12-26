@@ -30,7 +30,8 @@ import rikka.shizuku.Shizuku;
 /* ==============================================================
  *  LY提权 —— lyj
  *  作者标记 lyj：本注释 + 常量 LYJ_MARK + 签名校验 lyjOfficial()
- *  官方签名证书 SHA-256：9b20afed786ea37c0e5c3c68ac0c47e1230601f9dd202d84e79b245d61e1edad
+ *  v8.7 官方签名证书 SHA-256：0dd73c9a16028bf62b29e6592f56fda2fe534ccecc08792632eb986525429d7f
+ *  （v8.6 及以前为 9b20afed…，v8.7 起更换签名，旧版需先卸载）
  *  改包 / 重签 / 改名 → 签名校验失败 → 直接拒绝运行
  * ============================================================== */
 // lyj
@@ -97,6 +98,8 @@ public class MainActivity extends Activity {
        此时 init_module 仍可能返回 0（"module loaded OK" = 半加载）→ 必须中止后续 ksu_setup，避免在坏状态上继续 */
     volatile boolean cfiStageFailed = false;
     volatile boolean loaderModuleLoaded = false;
+    /* v8.7: 同一次开机内 loader 超时卡死标记（按 boot_id 判断，避免同一次开机反复 init_module 卡死） */
+    static final String HANG_MARK = ".load_hang_boot";
     static final int REQ_SAVE_LOG = 20031;
     /* v8.0: 换回 repro 版 cve.so（2345984B，内嵌 exp64=2157200 —— 之前成功的那个；
        lion-port/build 的 2427224B 构建在 CFI 阶段必挂 probe ENOTTY） */
@@ -118,6 +121,27 @@ public class MainActivity extends Activity {
         new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US);
     static String tsNow() { return TS_FMT.format(new java.util.Date()); }
     static long uptimeSec() { return android.os.SystemClock.elapsedRealtime() / 1000; }
+
+    /* v8.7: boot_id 标记 —— loader 超时一次后，同一次开机内不再重复加载 kernelsu.ko */
+    String bootId() {
+        try {
+            FileInputStream in = new FileInputStream("/proc/sys/kernel/random/boot_id");
+            byte[] b = new byte[64];
+            int n = in.read(b);
+            in.close();
+            if (n > 0) return new String(b, 0, n, "UTF-8").trim();
+        } catch (Throwable ignored) {}
+        return tidy(sh2(3000, "cat", "/proc/sys/kernel/random/boot_id"));
+    }
+    boolean loadHungThisBoot() {
+        String cur = bootId();
+        return cur.length() > 0 && cur.equals(readTxt(new File(pl, HANG_MARK)));
+    }
+    void markLoadHung() {
+        String cur = bootId();
+        if (cur.length() > 0) writeTxt(new File(pl, HANG_MARK), cur);
+    }
+    void clearLoadHung() { new File(pl, HANG_MARK).delete(); }
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -415,7 +439,7 @@ public class MainActivity extends Activity {
     static final String LYJ_MARK = "lyj";
     /* 官方签名证书 SHA-256（ks.ks / CN=oneroot）—— lyj */
     static final String LYJ_SIG_SHA256 =
-        "9b20afed786ea37c0e5c3c68ac0c47e1230601f9dd202d84e79b245d61e1edad";
+        "0dd73c9a16028bf62b29e6592f56fda2fe534ccecc08792632eb986525429d7f";
 
     /* lyj: 官方签名校验 —— 只认 lyj 的 ks.ks 签出来的包；
        改包 / 重签（AOSP 测试证书、别人同 CN 的证书都不行）→ false */
@@ -1279,6 +1303,17 @@ public class MainActivity extends Activity {
         /* v8.5: 保存 exploit 完整日志到 /sdcard/OneRoot/exp.log */
         zsh2(svc, "mkdir -p " + LOG_DIR + "; cp " + WD + "/exp.log " + LOG_DIR + "/exp.log 2>/dev/null");
 
+        /* v8.7: exploit 成功但 rootsvc 报 hu deploy ok=0 → hu 通道没铺成，继续加载 ko 会卡/不稳，直接停 */
+        String huDeploy = zsh2(svc, "grep -c 'hu deploy ok=0' " + WD + "/exp.log 2>/dev/null");
+        if (huDeploy != null && huDeploy.trim().startsWith("1")) {
+            say("[E-HU-DEPLOY] exploit 跑完但 hu 转发器部署失败（rootsvc: hu deploy ok=0）—— 本次开机内核状态可能不稳，不要继续激活 KSU。");
+            say("[i] 请重启手机后重试。");
+            step(3, ST_FAIL, "hu 部署失败(ok=0)：重启手机后再试");
+            setProg(0, "失败：hu 部署失败，重启后再试");
+            syncDiag(svc);
+            return;
+        }
+
         boolean rooted = false;
         String idOut = zsh2(svc, WD + "/hu -c id");
         if (idOut != null && idOut.contains("uid=0")) {
@@ -1404,7 +1439,7 @@ public class MainActivity extends Activity {
             setProg(84, "加载 kernelsu.ko");
             cfiStageFailed = false; loaderModuleLoaded = false;   /* v8.2: 只认本次 loader 的输出 */
             String pload = hu + " -c \"cd " + K + " && ./load_ko_lio_tas " + K + "/kernelsu_tas_patched_v2.ko 0x" + slide + " '" + ksuParams(mu) + "'\"";
-            zsh(60000, svc, pload);
+            int lrc = zsh(60000, svc, pload);
             if (cfiStageFailed) {
                 /* v8.2: loader 内嵌 exp64 的 CFI 写入没生效（misc_fops mismatch）→ 即使 module loaded OK 也是半加载，
                    绝不能再往下跑 ksu_setup —— 否则坏状态上继续操作会引发内核崩溃重启 */
@@ -1417,12 +1452,17 @@ public class MainActivity extends Activity {
             }
             String chk = tidy(zsh2(svc, hu + " -c \"grep -c '^kernelsu ' /proc/modules\""));
             if (!chk.startsWith("1")) {
+                if (lrc == -99) {
+                    markLoadHung();
+                    say("[E-KSU-TIMEOUT] 加载 kernelsu.ko 超时（60s 无返回）—— 本次开机不要再点【一键提权】，请重启手机后再试。");
+                }
                 say("[E-KSU-LOAD] kernelsu 未加载成功（看上方 loader 输出）");
                 step(4, ST_FAIL, "kernelsu 未加载成功");
                 setProg(0, "失败");
                 syncDiag(svc);
                 return;
             }
+            clearLoadHung();
             say("[OK] kernelsu 模块已加载");
             step(4, ST_DONE, "kernelsu 已加载（late-load）");
         }
@@ -1439,6 +1479,18 @@ public class MainActivity extends Activity {
         say((ok ? "[OK] " : "[E-KSU-VERIFY] ") + "su: " + (sid.length() == 0 ? "无输出" : sid));
         if (ksc.length() > 0) say("[i] ksud: " + ksc);
         if (ok) {
+            /* v8.7: 收尾把 SELinux 从 permissive 恢复 Enforcing；若 su 验证失败自动回退 permissive */
+            String enf = tidy(zsh2t(svc, hu + " -c \"echo 1 > /sys/fs/selinux/enforce 2>/dev/null; getenforce 2>/dev/null\"", 15000));
+            if (enf.length() > 0) say("[i] SELinux 收尾: " + enf);
+            if (enf.toLowerCase().contains("enforcing")) {
+                String sid2 = tidy(zsh2t(svc, hu + " -c \"/data/adb/su -c id\"", 15000));
+                if (!sid2.contains("uid=0")) {
+                    zsh2t(svc, hu + " -c \"echo 0 > /sys/fs/selinux/enforce 2>/dev/null\"", 10000);
+                    say("[!] Enforcing 后 su 验证未通过，已回退 permissive（不影响本次 root）");
+                } else {
+                    sid = sid2;
+                }
+            }
             step(5, ST_DONE, "su uid=0" + (ksc.length() > 0 ? " · " + ksc : ""));
             setProg(100, "KSU 提权完成");
             say("[OK] KSU 提权完成 —— 打开 KernelSU 管理器应显示 工作中[越狱模式]");
@@ -1477,7 +1529,7 @@ public class MainActivity extends Activity {
             say("[i] slide=0x" + slide + " | 管理器 uid=" + mu);
             setProg(70, "加载 kernelsu.ko");
             cfiStageFailed = false; loaderModuleLoaded = false;   /* v8.2: 只认本次 loader 的输出 */
-            sh(60000, hup, "-c", "cd " + K + " && ./load_ko_lio_tas " + K + "/kernelsu_tas_patched_v2.ko 0x" + slide + " '" + ksuParams(mu) + "'");
+            int lrc = sh(60000, hup, "-c", "cd " + K + " && ./load_ko_lio_tas " + K + "/kernelsu_tas_patched_v2.ko 0x" + slide + " '" + ksuParams(mu) + "'");
             if (cfiStageFailed) {
                 /* v8.2: 同 Shizuku 通道 —— CFI 未生效就中止，不跑 ksu_setup */
                 say("[E-KSU-CFI] loader CFI 写入未生效（cfi stage failed）—— 中止后续 ksu_setup / su 验证");
@@ -1489,12 +1541,17 @@ public class MainActivity extends Activity {
             }
             String chk = tidy(sh2(30000, hup, "-c", "grep -c '^kernelsu ' /proc/modules"));
             if (!chk.startsWith("1")) {
+                if (lrc == -99) {
+                    markLoadHung();
+                    say("[E-KSU-TIMEOUT] 加载 kernelsu.ko 超时（60s 无返回）—— 本次开机不要再点【一键提权】，请重启手机后再试。");
+                }
                 say("[E-KSU-LOAD] kernelsu 未加载成功（看上方 loader 输出）");
                 step(4, ST_FAIL, "kernelsu 未加载成功");
                 setProg(0, "失败");
                 syncDiagLocal();
                 return;
             }
+            clearLoadHung();
             say("[OK] kernelsu 模块已加载");
             step(4, ST_DONE, "kernelsu 已加载（late-load）");
         }
@@ -1511,6 +1568,18 @@ public class MainActivity extends Activity {
         say((ok ? "[OK] " : "[E-KSU-VERIFY] ") + "su: " + (sid.length() == 0 ? "无输出" : sid));
         if (ksc.length() > 0) say("[i] ksud: " + ksc);
         if (ok) {
+            /* v8.7: 收尾把 SELinux 从 permissive 恢复 Enforcing；若 su 验证失败自动回退 permissive */
+            String enf = tidy(sh2(15000, hup, "-c", "echo 1 > /sys/fs/selinux/enforce 2>/dev/null; getenforce 2>/dev/null"));
+            if (enf.length() > 0) say("[i] SELinux 收尾: " + enf);
+            if (enf.toLowerCase().contains("enforcing")) {
+                String sid2 = tidy(sh2(15000, hup, "-c", "/data/adb/su -c id"));
+                if (!sid2.contains("uid=0")) {
+                    sh2(10000, hup, "-c", "echo 0 > /sys/fs/selinux/enforce 2>/dev/null");
+                    say("[!] Enforcing 后 su 验证未通过，已回退 permissive（不影响本次 root）");
+                } else {
+                    sid = sid2;
+                }
+            }
             step(5, ST_DONE, "su uid=0" + (ksc.length() > 0 ? " · " + ksc : ""));
             setProg(100, "KSU 提权完成");
             say("[OK] KSU 提权完成 —— 打开 KernelSU 管理器应显示 工作中[越狱模式]");
@@ -1601,6 +1670,15 @@ public class MainActivity extends Activity {
             return;
         }
         step(0, ST_DONE, devModel + " / " + sysVer());
+
+        /* v8.7: 同一次开机里 loader 超时卡死过 → 再点只会继续卡在 init_module，必须换一次开机 */
+        if (loadHungThisBoot()) {
+            say("[E-BOOT-HUNG] 上次加载 kernelsu.ko 超时（60s 无返回），本次开机内核模块状态未复位。");
+            say("[i] 请不要继续点【一键提权】；重启手机 → 重开 Shizuku server → 再提权。");
+            step(4, ST_FAIL, "上次加载卡死：重启手机后再试");
+            setProg(0, "失败：本次开机已卡死过，重启后再试");
+            return;
+        }
 
         step(1, ST_RUNNING, "解压 / 同步 payload ...");
         ensurePayload();

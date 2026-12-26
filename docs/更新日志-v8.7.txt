@@ -1,0 +1,32 @@
+LY提权 v8.7（com.lio.oneroot, versionCode 22, versionName 8.7）  2026-12-26
+====================================================================
+
+[修复] 加载 kernelsu.ko 卡死后同一次开机会继续卡
+- 现象：18:11、18:12 两次点【一键提权】都停在 `init_module(buf,len,params)` 没返回，60 秒后
+  `命令超时` → `[E-KSU-LOAD] kernelsu 未加载成功`
+- 处理：loader 返回 -99（超时）且 /proc/modules 仍无 kernelsu 时，把当前 boot_id 写进
+  payload 目录 `.load_hang_boot`；同一开机再点【一键提权】直接报 `E-BOOT-HUNG` 拒绝执行，
+  提示重启手机后再试；模块加载成功后清掉标记
+
+[修复] exploit 成功但 hu 转发器部署失败后继续跑导致不稳
+- 现象：18:13:55 这次 exploit 成功（17.3s），随后 `rootsvc: hu deploy ok=0`，接着设备异常重启
+- 处理：exploit 跑完后检查 exp.log 是否含 `hu deploy ok=0`，命中直接报 `E-HU-DEPLOY`
+  中止，不再继续加载 ko，提示重启手机后重试
+
+[改进] SELinux 收尾
+- 激活成功后 `echo 1 > /sys/fs/selinux/enforce` 尝试恢复 Enforcing，并复验 `su -c id`；
+  复验失败自动 `echo 0` 退回 permissive，不影响本次 root
+- 日志里不再只有 "SELinux 保持 permissive" 而无收尾
+
+[签名] 更换证书
+- 新证书（CN=oneroot）SHA-256：0dd73c9a16028bf62b29e6592f56fda2fe534ccecc08792632eb986525429d7f
+- 代码里 LYJ_SIG_SHA256 同步改成新值；v8.6 及以前版本签名不同，需先卸载旧版再装 v8.7
+
+[文档]
+- README / 使用说明补充：E-KSU-TIMEOUT、E-BOOT-HUNG、E-HU-DEPLOY、划后台后重开续接、
+  sig_enforce 误报说明、签名变更提示
+- 新增本文件 docs/更新日志-v8.7.txt
+
+[产物]
+- APK：7,332,852 B
+- SHA-256：7a1ca5e0ce1e3aa4a44ddbfc7cdc54f50ae53fce1e79aa9968b22c92931de1eb
