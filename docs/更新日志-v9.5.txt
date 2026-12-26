@@ -1,0 +1,22 @@
+LY提权 v9.5（com.lio.oneroot, versionCode 32, versionName 9.5）  2026-12-26
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[清理] 两个小残留
+1) 老版本留在 payload/ 里的 `.attempt_boot_id`：v9.4 起标记挪到 getFilesDir() 根目录，
+   旧文件没人读也没人清 → ensurePayload() 里无条件 new File(pl, ATTEMPT_MARK).delete() 清掉
+2) refreshStat() 里的 sh2 被 [cmd:sh2] 包装记录 → 每次 onResume/Shizuku 事件都刷日志噪音
+   → 改走 sh2Raw（不走日志包装），刷新状态安静了
+   （doCheck 里的 sh2 是用户主动点的【一键检测】，保留日志）
+
+[冲突检查]
+- 方法重名 / 字段重名：0（74 个方法定义全唯一）
+- 无残留旧引用（E-BOOT-HUNG / huOk / doKsuLocal / 通道优先级 等均为 0）
+- loadHungThisBoot() 只剩 logEnvSnapshot 展示用，无旧门禁
+- 新旧两个 .attempt_boot_id 路径不冲突：新=getFilesDir()/.attempt_boot_id，旧=payload/.attempt_boot_id（现被清）
+
+[版本]
+- versionCode 31 → 32，versionName 9.4 → 9.5；签名不变（CN=oneroot）
+- payload 未动（PAYLOAD_VER 仍 8.8）
+- 本地构建（未发布）：7,336,948 B，sha256 581bf35284a37863a552e740fc2cc4a80dc5fdb27e8a9d1f8b3dc4f6d7a1ffc2

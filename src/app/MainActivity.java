@@ -916,7 +916,8 @@ public class MainActivity extends Activity {
             try { sz = Shizuku.pingBinder(); if (sz) perm = Shizuku.checkSelfPermission(); } catch (Throwable ignored) {}
             String ksu = "未加载";
             try {
-                String m = sh2(8000, "sh", "-c", "grep -c '^kernelsu ' /proc/modules 2>/dev/null");
+                /* v9.5: 走 sh2Raw —— 不经过 [cmd:sh2] 日志包装（refreshStat 每次 onResume 都会跑，防止日志噪音） */
+                String m = sh2Raw(8000, "sh", "-c", "grep -c '^kernelsu ' /proc/modules 2>/dev/null");
                 if (m != null && m.trim().startsWith("1")) ksu = "越狱模式已激活";
             } catch (Throwable ignored) {}
             final String s = "Shizuku: " + (sz ? (perm == 0 ? "在线 · 已授权" : "在线 · 未授权") : "离线")
@@ -1050,6 +1051,8 @@ public class MainActivity extends Activity {
             String extBad = payloadBad(plex);
             if (extBad != null) throw new Exception("外部 payload 同步后仍不完整（" + extBad + "）");
         }
+        /* v9.5: 清掉老版本留在 payload/ 里的同名标记（v9.4 起 .attempt_boot_id 在 getFilesDir() 根目录） */
+        new File(pl, ATTEMPT_MARK).delete();
     }
 
     String readTxt(File f) {
