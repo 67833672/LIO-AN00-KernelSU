@@ -1315,6 +1315,8 @@ public class MainActivity extends Activity {
         }
         say("[i] chmod ...");
         zsh(30000, svc, "chmod -R 755 " + WD);
+        /* v8.11: 清掉以前每次 exploit 留下的 cve-exp64-<pid>-1 临时文件（每个 2.1MB，之前从没清过，会一直攒） */
+        zsh(15000, svc, "rm -f /data/local/tmp/cve-exp64-* 2>/dev/null");
         /* v8.8: 部署后全量校验 —— 9 个文件在不在 / 大小对不对 / 可不可执行 */
         String[] dc = deployVerify(svc);
         if (dc[0] != null) {

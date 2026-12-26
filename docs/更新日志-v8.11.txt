@@ -1,0 +1,36 @@
+LY提权 v8.11（com.lio.oneroot, versionCode 26, versionName 8.11）  2026-12-26
+====================================================================
+
+[排查] 「老版本残留导致 bug 一个接一个」查了一遍
+- APK 内置 payload ↔ 仓库 payload：9 个文件 sha256 全一致（没有旧 cve.so / 旧 ko 混进新版）
+- 仓库文件树：没有旧 APK / 旧脚本残留（apk/ 只放当前版本 + KernelSU 管理器）
+- PAYLOAD_VER=8.8 没动（v8.9~v8.11 没改 payload，这个值不用变）；
+  内部/外部 payload 校验（payloadBad）仍在，缺文件或大小不对会自动重解压
+
+[实锤 1 处残留 → CFI 失败]
+- 09:17 那发（开机 41229s，同一次开机的 N 次尝试之后）：
+    ashmem: open(/dev/ashmem<b8be…>) failed errno=2     ← boot_id 路径打不开
+    ashmem: scanned path=/dev/ashmem325127bd-… (10,117) ← 退回扫描，捡到旧节点
+    cfi: probe SET_NAME=-1/25 …                        ← ENOTTY = 不是那个节点
+    cfi stage failed step=4 errno=25 dirty=0 …         ← CFI 失败
+  重启后（09:20 开机）boot_id 路径正常 → 09:22 一发成功
+- 结论：同一次开机里先前尝试留下的 /dev/ashmem* 节点，会让 exploit 的 fallback 扫描选错节点 → CFI 失败。
+  这个只能靠重启清（/dev 是 tmpfs），app 侧改不了。
+
+[其余几次失败与残留无关]
+- 22:37 CFI 失败：boot_id 路径 open errno=0 正常，probe 仍 -1/25 —— 写原语没生效（dirty=0），exploit 自身概率
+- init_module 卡死（18:11 / 18:12 / 22:28）：走的是 app 域 hu 通道 → v8.9 已改「Shizuku 在线就一律走 Shizuku 通道」
+- 68% 干等（18:07 / 22:23）：等 Shizuku 命令 EOF 的等待逻辑 → v8.9 已改「exp.log 见 exploit completed 就走」
+
+[清理] 新增 cve-exp64 临时文件清理
+- 之前每跑一发 exploit 会在 /data/local/tmp 留一个 cve-exp64-<pid>-1（2.1MB），从来不删
+- 现在每次 Shizuku 部署后顺手 rm -f /data/local/tmp/cve-exp64-*
+
+[版本]
+- versionCode 25 → 26，versionName 8.10 → 8.11；签名不变（CN=oneroot，SHA-256 0dd73c9a…）
+- payload 未动（PAYLOAD_VER 仍 8.8）
+- 未上真机验证
+
+[产物]
+- APK：7,336,948 B
+- SHA-256：81a33d742c995e5eccd40762e0cd9f8f5fb38b2de4e6daebe0c29688d2a15bf2

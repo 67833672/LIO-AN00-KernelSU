@@ -2,6 +2,13 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v8.11（versionCode 26）— 2026-12-26
+
+- 清残留：每次 Shizuku 部署后 `rm -f /data/local/tmp/cve-exp64-*` —— 以前每跑一发 exploit 都会留一个 2.1MB 的 `cve-exp64-<pid>-1`，从没清过
+- 排查记录：`/dev/ashmem<uuid>` 旧节点会让 exploit 的 ashmem fallback 扫描选错节点 → CFI probe ENOTTY（见 `docs/更新日志-v8.11.txt`）
+- 签名不变（CN=oneroot），可直接覆盖安装；payload 未动（PAYLOAD_VER 仍 8.8）
+- APK 7,336,948 B，sha256 `81a33d742c995e5eccd40762e0cd9f8f5fb38b2de4e6daebe0c29688d2a15bf2`
+
 ## v8.10（versionCode 25）— 2026-12-26
 
 - 致命失败后自动重启：`E-S2-CFI`（CFI 失败）/ `E-S2-TIMEOUT`（exploit 超时）/ `E-ROOT-VERIFY` / `E-KSU-CFI` / `E-KSU-TIMEOUT`（加载 ko 超时）→ 自动走【重启】通道，开机后重新激活 Shizuku 再点【一键提权】（不用再手动长按电源键）
