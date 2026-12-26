@@ -125,6 +125,9 @@ public class MainActivity extends Activity {
     final StringBuilder diagAll = new StringBuilder();
     /* v8.5: 日志自建目录（用户目录 /sdcard/OneRoot/，不再写 Download） */
     static final String LOG_DIR = "/sdcard/OneRoot";
+    /* v9.3: 病态日志防膨胀 —— 内存 diagAll 最多留 ~2M 字符；diag.log 文件过 8MB 轮转成 diag.log.old */
+    static final int DIAG_MAX_CHARS = 2000000;
+    static final long DIAG_FILE_MAX = 8L * 1024 * 1024;
     static final java.text.SimpleDateFormat TS_FMT =
         new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US);
     static final java.text.SimpleDateFormat FULL_FMT =
@@ -757,11 +760,23 @@ public class MainActivity extends Activity {
         });
         synchronized (diagAll) {
             diagAll.append(line).append("\n");
+            /* v9.3: 病态日志防膨胀 —— 超上限砍掉最旧的一半 */
+            if (diagAll.length() > DIAG_MAX_CHARS) {
+                int cut = diagAll.length() - DIAG_MAX_CHARS / 2;
+                int nl = diagAll.indexOf("\n", cut);
+                diagAll.delete(0, nl > 0 ? nl + 1 : cut);
+            }
             try { android.util.Log.i("oneroot", line); } catch (Throwable ignored) {}
             try {
                 java.io.File ext = getExternalFilesDir(null);
-                java.io.FileOutputStream fos = new java.io.FileOutputStream(
-                    new File(ext, "diag.log"), true);
+                java.io.File dfile = new java.io.File(ext, "diag.log");
+                /* v9.3: diag.log 超 8MB 轮转成 diag.log.old（防空间被日志吃光） */
+                if (dfile.length() > DIAG_FILE_MAX) {
+                    java.io.File old = new java.io.File(ext, "diag.log.old");
+                    old.delete();
+                    dfile.renameTo(old);
+                }
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(dfile, true);
                 fos.write((line + "\n").getBytes());
                 fos.flush();
                 fos.getFD().sync(); /* panic 时强制落盘，防止 page cache 回滚丢日志 */
@@ -1146,7 +1161,15 @@ public class MainActivity extends Activity {
             }
             Thread.sleep(200);
         }
-        try { return p.waitFor(); } catch (Exception e) { return -98; }
+        try {
+            if (!p.waitFor(1500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                /* v9.3: waitFor 也设上限 —— reader 已 EOF 正常是马上返回 */
+                p.destroyForcibly();
+                say("[!] 命令收尾超时");
+                return -99;
+            }
+            return p.exitValue();
+        } catch (Exception e) { return -98; }
     }
 
     /* 静默执行取输出 */
@@ -1163,16 +1186,27 @@ public class MainActivity extends Activity {
         try {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
-            Process p = pb.start();
-            BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            long dl = System.currentTimeMillis() + timeoutMs;
-            while ((line = r.readLine()) != null) {
-                sb.append(line).append("\n");
-                if (System.currentTimeMillis() > dl) { p.destroyForcibly(); break; }
+            final Process p = pb.start();
+            final BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            final StringBuilder sb = new StringBuilder();
+            Thread rt = new Thread(() -> {
+                try {
+                    String line;
+                    while ((line = r.readLine()) != null) sb.append(line).append("\n");
+                } catch (Throwable ignored) {}
+            }, "sh2-r");
+            rt.setDaemon(true);
+            rt.start();
+            rt.join(timeoutMs);
+            if (rt.isAlive()) {
+                /* v9.3: reader 超时 —— 之前 readLine 阻塞没超时，一条挂住的 app 域命令能把 worker 永远卡住 */
+                try { p.destroyForcibly(); } catch (Throwable ignored) {}
+                return null;
             }
-            p.waitFor();
+            /* v9.3: waitFor 也设上限（reader 已 EOF，正常马上返回） */
+            if (!p.waitFor(1500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                try { p.destroyForcibly(); } catch (Throwable ignored) {}
+            }
             return sb.toString();
         } catch (Throwable t) { return null; }
     }

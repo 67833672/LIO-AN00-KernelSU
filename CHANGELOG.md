@@ -2,6 +2,13 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.3（versionCode 30）— 2026-12-26
+
+- 修 `sh2` 可能永久卡死：reader 线程超时 + `waitFor(1500ms)` 兜底（老实现 `readLine()` 阻塞没超时）
+- 修 `runPb`（`sh` 用）收尾 `waitFor` 无上限 → `waitFor(1500ms)`，超时 `destroyForcibly` 返回 -99
+- 病态日志防膨胀：`diagAll` 超 2,000,000 字符砍最旧一半；`diag.log` 超 8MB 轮转 `diag.log.old`
+- 本地未发布构建：7,336,948 B，sha256 `b9b11f1f525bf76eabd04b0fcb631669b39d1992d15bb50c068c5f85ee458900`
+
 ## v9.2（versionCode 29）— 2026-12-26
 
 - 自动重启前先弹窗提示：`autoRebootAfterFail` 改成 AlertDialog「需要重启手机」→ 显示错误码 + 原因，[立即重启] / [取消]，不操作 5 秒倒计时自动重启；弹窗失败兜底直接重启

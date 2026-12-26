@@ -1,0 +1,21 @@
+LY提权 v9.3（com.lio.oneroot, versionCode 30, versionName 9.3）  2026-12-26
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[修复] sh2（app 域静默取输出）可能永久卡死 worker
+- 老实现：readLine() 阻塞没有超时（超时只在读出一行后才检查）→ 命令挂住不吭声，worker 就永远等
+- 新实现：reader 放独立线程 rt.join(timeoutMs)，超时 destroyForcibly 返回 null；
+  读完再 waitFor(1500ms) 兜底，超时也 destroy
+
+[修复] runPb（sh 用）的收尾 waitFor 无上限
+- p.waitFor() 改成 p.waitFor(1500ms)，超时 destroyForcibly 返回 -99（"[!] 命令收尾超时"）
+
+[防膨胀] 病态日志不再无限涨
+- 内存 diagAll：超 2,000,000 字符 → 砍掉最旧的一半（按换行对齐）
+- diag.log 文件：超 8MB → 轮转成 diag.log.old（旧的删掉再改名）
+
+[版本]
+- versionCode 29 → 30，versionName 9.2 → 9.3；签名不变（CN=oneroot）
+- payload 未动（PAYLOAD_VER 仍 8.8）
+- 本地构建（未发布）：7,336,948 B，sha256 b9b11f1f525bf76eabd04b0fcb631669b39d1992d15bb50c068c5f85ee458900
