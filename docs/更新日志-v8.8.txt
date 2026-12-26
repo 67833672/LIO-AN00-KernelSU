@@ -1,0 +1,50 @@
+LY提权 v8.8（com.lio.oneroot, versionCode 23, versionName 8.8）  2026-12-26
+====================================================================
+
+[修复] exp.log 路径不对 —— 之前读的 /data/local/tmp/oneroot/exp.log 根本不存在
+- exploit 实际把 exp.log 写在 /data/local/tmp/exp.log（TMPDIR=/data/local/tmp）
+- 后果：进度解析（parseProg）一直没数据；/sdcard/OneRoot/exp.log 从来没存下来
+- 处理：新常量 EXP_LOG=/data/local/tmp/exp.log，tail / 复制 都用它；每次跑 exploit 前先删旧的
+- v8.7 的 E-HU-DEPLOY 检查（grep 'hu deploy ok=0'）建在这个错路径上，本来就从来没生效；
+  而且 ok=0 其实是成功（hu 之后照样 uid=0）→ 该检查已删除（误报）
+
+[修复] exploit 超时 / CFI 失败后还继续往下跑
+- 现象（v8.7 日志 19:20、19:21）：E-S2-TIMEOUT / CFI failed 之后照样打印
+  [OK] root 通道 = hu relay → 继续 KSU 激活 → 报 E-KSU-SLIDE
+- 处理：
+  * 超时（-99）/ 线程异常（-97）→ 直接判失败返回，不再碰 KSU 激活
+  * 新增 [E-S2-CFI]：exp.log 里有 "cfi stage failed" → 直接判失败返回，提示重启
+  * 失败日志里不再出现「exploit 失败后又去激活」的情况
+
+[新增] 部署校验（文件 + 权限）
+- PAYLOAD_SIZES：9 个 payload 文件的期望字节数
+  cve.so 2345984 / hu 16000 / ksu.ko 250912 / load_ko_lio_tas 1553880 / ksu_setup.sh 1739 /
+  su_fdchan 706440 / ksud 635600 / ksud.real 5427408 / busybox 1710600
+- Shizuku 部署并 chmod 后逐个校验：
+  * [E-S1-DEPLOY] — 文件缺失或大小不对（报出具体文件名/大小）
+  * [E-S1-PERM] — 文件不可执行（chmod 没生效）
+- 校验通过才继续 exploit
+- 内部/外部 payload 也做同样校验（payloadBad），缺文件/大小不对 → 自动重解压
+
+[新增] KSU 安装校验
+- ksu_setup.sh 之后：检查 /data/adb/su、/data/adb/ksu/bin/ksud 存在且可执行
+- ksud --self-check 必须返回 version=（否则 [E-KSU-INSTALL]）
+- Shizuku 通道 / app 域 hu 通道 两边都加
+
+[修复] 【重启】按钮：不再走 hu relay（实测会卡死），改走 Shizuku shell
+- 之前：① hu relay → ② Shizuku → ③ su。hu relay 的 `hu -c reboot` 会把系统冻住
+- 现在：① Shizuku shell（同 adb shell 的 shell 域，直接 reboot / svc power reboot / sys.powerctl）
+        → ② su → 都没有则报 E-REBOOT
+- 实测（提权成功后）：点【重启】→ 确认 → 数秒内正常重启，ro.boot.bootreason=reboot
+
+[清理] 旧版内部弹药
+- PAYLOAD_VER 8.0 → 8.8：升级后首跑检测到版本旧 → delTree 整个 payload 目录 → 按新清单重解压
+- 解压后再做 9 文件校验；旧版残留（不在清单里的旧文件）随 delTree 一起清掉
+
+[版本]
+- versionCode 22 → 23，versionName 8.7 → 8.8
+- 签名不变（仍是 v8.7 的 CN=oneroot 证书，SHA-256 0dd73c9a…），可直接覆盖安装
+
+[产物]
+- APK：7,336,948 B
+- SHA-256：556bb44fbe2c0bced0b8556f2a0e1f708c16bf8172664022e11b451b55713e60

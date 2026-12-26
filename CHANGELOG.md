@@ -2,6 +2,18 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v8.8（versionCode 23）— 2026-12-26
+
+- 修 exp.log 路径：exploit 实际写在 `/data/local/tmp/exp.log`（TMPDIR），之前读 `WD/exp.log` 永远读不到 → 进度解析、`/sdcard/OneRoot/exp.log` 都没生效；现在统一用 `EXP_LOG` 常量
+- 删掉 v8.7 的 `E-HU-DEPLOY` 误判（`hu deploy ok=0` 其实是成功，hu 之后照样 uid=0；而且它 grep 的也是错路径）
+- 修「exploit 超时 / CFI 失败后还继续跑」：`E-S2-TIMEOUT` / `E-S2-EX` 直接失败返回；新增 `E-S2-CFI`（exp.log 含 `cfi stage failed`）直接失败返回，不再继续 KSU 激活
+- 新增部署校验：9 个 payload 文件大小逐个核对（`E-S1-DEPLOY`）+ 可执行权限（`E-S1-PERM`）；内部 / 外部 payload 同样校验（`payloadBad`），缺 / 不对自动重解压
+- 新增 KSU 安装校验：`/data/adb/su`、`/data/adb/ksu/bin/ksud` 可执行 + `ksud --self-check` 有 `version=`（`E-KSU-INSTALL`）
+- 【重启】按钮：① Shizuku shell（`reboot`）→ ② su，不再走 hu relay（`hu -c reboot` 会冻住系统）
+- `PAYLOAD_VER` 8.0 → 8.8：升级首跑 delTree 清掉旧版内部弹药残留，再按新清单解压
+- 签名不变（沿用 v8.7 的 CN=oneroot 证书），可直接覆盖安装
+- APK 7,336,948 B，sha256 `556bb44fbe2c0bced0b8556f2a0e1f708c16bf8172664022e11b451b55713e60`
+
 ## v8.7（versionCode 22）— 2026-12-26
 
 - 修「加载 kernelsu.ko 卡死后再点继续卡」：loader 60s 超时（`E-KSU-TIMEOUT`）后按当前 `boot_id` 记标记，同一次开机再点【一键提权】直接报 `E-BOOT-HUNG` 拒绝，提示重启手机后再试；加载成功自动清标记

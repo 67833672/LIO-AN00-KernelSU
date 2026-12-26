@@ -42,6 +42,8 @@ public class MainActivity extends Activity {
 
     /* Shizuku 通道的部署根目录（shell_data_file，shell 域可写可执行） */
     static final String WD = "/data/local/tmp/oneroot";
+    /* v8.8: exploit 的 exp.log 实际写在 TMPDIR=/data/local/tmp 下，不是 WD —— 之前读 WD/exp.log 一直读不到 */
+    static final String EXP_LOG = "/data/local/tmp/exp.log";
 
     /* v7.0: payload 清单（assets → filesDir → Shizuku 部署共用）—— 只保留 KSU 所需 */
     static final String[] PAYLOAD_FILES = {
@@ -49,6 +51,12 @@ public class MainActivity extends Activity {
         /* KernelSU 激活包（TAS kernelsu.ko 修正版 + loader + 用户态） */
         "ksu/kernelsu_tas_patched_v2.ko", "ksu/load_ko_lio_tas", "ksu/ksu_setup.sh",
         "ksu/bin/su_fdchan", "ksu/bin/ksud", "ksu/bin/ksud.real", "ksu/bin/busybox"
+    };
+    /* v8.8: 每个 payload 文件的期望字节数（与 PAYLOAD_FILES 一一对应）—— 部署后校验用 */
+    static final long[] PAYLOAD_SIZES = {
+        2345984L, 16000L,
+        250912L, 1553880L, 1739L,
+        706440L, 635600L, 5427408L, 1710600L
     };
     /* v6.0: 管理器的包名（lio_manager_uid 用） */
     static final String KSU_MGR_PKG = "me.weishu.kernelsu";
@@ -104,8 +112,9 @@ public class MainActivity extends Activity {
     /* v8.0: 换回 repro 版 cve.so（2345984B，内嵌 exp64=2157200 —— 之前成功的那个；
        lion-port/build 的 2427224B 构建在 CFI 阶段必挂 probe ENOTTY） */
     static final long CVE_SIZE = 2345984L;
-    /* v8.0: payload 版本号 —— APK 升级后强制重解压（payload 只含 KSU 所需：cve.so/hu/ksu/*） */
-    static final String PAYLOAD_VER = "8.0";
+    /* v8.0: payload 版本号 —— APK 升级后强制重解压（payload 只含 KSU 所需：cve.so/hu/ksu/*）
+       v8.8: 8.0 → 8.8 —— 升级后首跑自动 delTree 重解压，把旧版内部弹药/残留文件清干净 */
+    static final String PAYLOAD_VER = "8.8";
     /* 外部 payload 路径（shell 域可读；getExternalFilesDir 的物理路径） */
     static final String PLEX = "/storage/emulated/0/Android/data/com.lio.oneroot/files/payload";
     Handler h = new Handler(Looper.getMainLooper());
@@ -938,6 +947,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* v8.8: 校验一个 payload 目录 —— PAYLOAD_FILES 全部要在、字节数要等于 PAYLOAD_SIZES；返回 null=OK，否则问题描述 */
+    String payloadBad(File dir) {
+        if (PAYLOAD_FILES.length != PAYLOAD_SIZES.length) return "清单长度不一致";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < PAYLOAD_FILES.length; i++) {
+            File f = new File(dir, PAYLOAD_FILES[i]);
+            if (!f.exists()) sb.append(PAYLOAD_FILES[i]).append(" 缺失 ");
+            else if (f.length() != PAYLOAD_SIZES[i])
+                sb.append(PAYLOAD_FILES[i]).append(" ").append(f.length()).append("B≠").append(PAYLOAD_SIZES[i]).append("B ");
+        }
+        return sb.length() == 0 ? null : sb.toString().trim();
+    }
+
     void ensurePayload() throws Exception {
         File ready = new File(pl, ".ready");
         File cveF = new File(pl, "cve.so");
@@ -951,7 +973,11 @@ public class MainActivity extends Activity {
             ready.delete();
         }
         if (ready.exists() && cveF.exists()) {
-            say("[i] payload 已就绪");
+            String bad = payloadBad(pl);   /* v8.8: 不能只看 cve.so —— 全部文件都要在、大小都要对 */
+            if (bad != null) { say("[!] 内部 payload 校验不过（" + bad + "）—— 重新解压"); ready.delete(); }
+        }
+        if (ready.exists() && cveF.exists()) {
+            say("[i] payload 已就绪（" + PAYLOAD_FILES.length + " 个文件校验通过）");
         } else {
             say("[*] 解压 payload ...");
             delTree(pl); /* v7.0: 旧版残留（magisk-adb 等）一并清掉 */
@@ -961,14 +987,18 @@ public class MainActivity extends Activity {
             ready.delete();
             ready.createNewFile();
             writeTxt(verF, PAYLOAD_VER);
-            say("[OK] payload 就绪（cve.so " + cveF.length() + "B）");
+            String bad = payloadBad(pl);
+            if (bad != null) throw new Exception("内部 payload 解压后仍不完整（" + bad + "）");
+            say("[OK] payload 就绪（" + PAYLOAD_FILES.length + " 个文件校验通过，cve.so " + cveF.length() + "B）");
         }
         /* v5.5.3: 外部 payload 副本（shell 域可读 = 部署 cp 源，绕开 binder 管道卡死） */
         File plex = new File(getExternalFilesDir(null), "payload");
         File extReady = new File(plex, ".ready");
         File extCve = new File(plex, "cve.so");
         File extVer = new File(plex, ".ver");
-        if (!(extReady.exists() && extCve.exists() && extCve.length() == CVE_SIZE && PAYLOAD_VER.equals(readTxt(extVer)))) {
+        boolean extOk = extReady.exists() && extCve.exists() && extCve.length() == CVE_SIZE
+            && PAYLOAD_VER.equals(readTxt(extVer)) && payloadBad(plex) == null;
+        if (!extOk) {
             say("[*] 同步外部 payload（部署 cp 源）...");
             delTree(plex);
             plex.mkdirs();
@@ -976,6 +1006,8 @@ public class MainActivity extends Activity {
             extReady.delete();
             extReady.createNewFile();
             writeTxt(extVer, PAYLOAD_VER);
+            String extBad = payloadBad(plex);
+            if (extBad != null) throw new Exception("外部 payload 同步后仍不完整（" + extBad + "）");
         }
     }
 
@@ -1210,6 +1242,35 @@ public class MainActivity extends Activity {
         if (rc != 0) throw new Exception("部署失败 " + dst + " rc=" + rc);
     }
 
+    /* v8.8: shell 域部署校验 —— [0]=文件问题(缺失/大小不符，null=OK)  [1]=权限问题(不可执行，null=OK) */
+    String[] deployVerify(IShizukuService svc) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("cd ").append(WD).append(" 2>/dev/null || { echo 'F 目录").append(WD).append("不存在'; exit 0; }; ");
+        for (int i = 0; i < PAYLOAD_FILES.length; i++) {
+            String f = PAYLOAD_FILES[i];
+            long sz = PAYLOAD_SIZES[i];
+            sb.append("if [ ! -f ").append(f).append(" ]; then echo 'F ").append(f).append(" 缺失'; else s=$(wc -c < ")
+              .append(f).append(" | tr -d ' '); [ \"$s\" = \"").append(sz).append("\" ] || echo \"F ").append(f)
+              .append(" $s≠").append(sz).append("\"; fi; ");
+            sb.append("[ -x ").append(f).append(" ] || echo 'P ").append(f).append(" 不可执行'; ");
+        }
+        String out = zsh2(svc, sb.toString());
+        StringBuilder fileBad = new StringBuilder(), permBad = new StringBuilder();
+        if (out != null) {
+            for (String ln : out.split("\n")) {
+                ln = ln.trim();
+                if (ln.startsWith("F ")) fileBad.append(ln.substring(2)).append("; ");
+                else if (ln.startsWith("P ")) permBad.append(ln.substring(2)).append("; ");
+            }
+        } else {
+            fileBad.append("校验命令无输出 ");
+        }
+        return new String[]{
+            fileBad.length() == 0 ? null : fileBad.toString().trim(),
+            permBad.length() == 0 ? null : permBad.toString().trim()
+        };
+    }
+
     /* Shizuku 通道全流程：部署 → exploit → Magisk → 授权 → TCP ADB */
     void doRootShizuku(IShizukuService svc) throws Exception {
         setProg(10, "Shizuku 通道");
@@ -1248,20 +1309,24 @@ public class MainActivity extends Activity {
         }
         say("[i] chmod ...");
         zsh(30000, svc, "chmod -R 755 " + WD);
-        String cveChk = zsh2(svc, "wc -c < " + WD + "/cve.so 2>/dev/null | tr -d ' '");
-        String huChk = zsh2(svc, "ls " + WD + "/hu 2>/dev/null");
-        String ksuChk = zsh2(svc, "wc -c < " + WD + "/ksu/kernelsu_tas_patched_v2.ko 2>/dev/null | tr -d ' '");
-        if (!(cveChk != null && cveChk.trim().equals(String.valueOf(CVE_SIZE)))
-            || huChk == null || huChk.trim().isEmpty()
-            || ksuChk == null || ksuChk.trim().isEmpty() || ksuChk.trim().equals("0")) {
-            say("[E-S1-DEPLOY] 部署校验失败（cve.so=" + cveChk + " hu=" + huChk + " ksu.ko=" + ksuChk + "）—— 检查外部 payload");
-            step(2, ST_FAIL, "部署校验失败（检查外部 payload）");
-            setProg(0, "失败");
+        /* v8.8: 部署后全量校验 —— 9 个文件在不在 / 大小对不对 / 可不可执行 */
+        String[] dc = deployVerify(svc);
+        if (dc[0] != null) {
+            say("[E-S1-DEPLOY] 文件校验失败：" + dc[0] + " —— 检查外部 payload / 存储空间");
+            step(2, ST_FAIL, "部署文件校验失败");
+            setProg(0, "失败：部署文件校验失败");
             syncDiag(svc);
             return;
         }
-        say("[OK] 部署完成（cve.so " + cveChk.trim() + "B 新弹药, ksu.ko " + (ksuChk == null ? "" : ksuChk.trim()) + "B）");
-        step(2, ST_DONE, "部署完成（cve.so " + cveChk.trim() + "B）");
+        if (dc[1] != null) {
+            say("[E-S1-PERM] 权限校验失败（不可执行）：" + dc[1]);
+            step(2, ST_FAIL, "部署权限校验失败");
+            setProg(0, "失败：权限校验失败");
+            syncDiag(svc);
+            return;
+        }
+        say("[OK] 部署完成（" + PAYLOAD_FILES.length + " 个文件 + 权限 校验通过，cve.so " + CVE_SIZE + "B）");
+        step(2, ST_DONE, "部署完成（" + PAYLOAD_FILES.length + " 个文件 + 权限 已校验）");
         syncDiag(svc);
 
         say("[S2/5] exploit 提权（shell 域，与电脑侧同款弹药）...");
@@ -1275,7 +1340,7 @@ public class MainActivity extends Activity {
                 for (String ln : diagS.split("\n")) if (ln.trim().length() > 0) say("[S2-diag] " + ln.trim());
             }
         } catch (Throwable ignored) {}
-        final String s2cmd = "ulimit -n 65536 2>/dev/null; cd " + WD + " && rm -f .cve_miscfops_poison exp.log && " +
+        final String s2cmd = "ulimit -n 65536 2>/dev/null; rm -f " + EXP_LOG + "; cd " + WD + " && rm -f .cve_miscfops_poison exp.log && " +
             TAG_ENV + " LD_PRELOAD=" + WD + "/cve.so EXP_LOG=1 TMPDIR=/data/local/tmp /system/bin/true 2>&1";
         final AtomicBoolean s2done = new AtomicBoolean(false);
         final int[] s2rc = {0};
@@ -1285,31 +1350,40 @@ public class MainActivity extends Activity {
         }, "s2").start();
         while (!s2done.get()) {
             Thread.sleep(800);
-            String tail = zsh2(svc, "tail -c 600 " + WD + "/exp.log 2>/dev/null");
+            String tail = zsh2(svc, "tail -c 600 " + EXP_LOG + " 2>/dev/null");
             if (tail != null) parseProg(tail);
         }
         if (s2rc[0] == -99) {
-            String tail = zsh2(svc, "tail -c 600 " + WD + "/exp.log 2>/dev/null");
+            String tail = zsh2(svc, "tail -c 600 " + EXP_LOG + " 2>/dev/null");
             if (tail != null && (tail.contains("Oops") || tail.contains("panic")))
                 say("[E-S2-PANIC] exploit 内核报错（panic/oops）—— 重启手机后再试");
             else if (tail != null && tail.contains("leaf["))
                 say("[E-S2-STUCK] exploit 卡死于 sidtab 遍历尾部 —— 已知问题，等脚本更新");
             else
                 say("[E-S2-TIMEOUT] exploit 超时（150s）");
+            /* v8.8: 超时后状态未知 —— 不再往下碰 KSU 激活，直接判失败 */
+            step(3, ST_FAIL, "exploit 超时（重启后再试）");
+            setProg(0, "失败：exploit 超时");
+            syncDiag(svc);
+            return;
         } else if (s2rc[0] == -97) {
             say("[E-S2-EX] exploit 线程异常");
+            step(3, ST_FAIL, "exploit 线程异常");
+            setProg(0, "失败");
+            syncDiag(svc);
+            return;
         }
         setProg(75, "exploit 结束，验证 root");
-        /* v8.5: 保存 exploit 完整日志到 /sdcard/OneRoot/exp.log */
-        zsh2(svc, "mkdir -p " + LOG_DIR + "; cp " + WD + "/exp.log " + LOG_DIR + "/exp.log 2>/dev/null");
+        /* v8.5: 保存 exploit 完整日志到 /sdcard/OneRoot/exp.log（v8.8: 路径修正为 /data/local/tmp/exp.log） */
+        zsh2(svc, "mkdir -p " + LOG_DIR + "; cp " + EXP_LOG + " " + LOG_DIR + "/exp.log 2>/dev/null");
 
-        /* v8.7: exploit 成功但 rootsvc 报 hu deploy ok=0 → hu 通道没铺成，继续加载 ko 会卡/不稳，直接停 */
-        String huDeploy = zsh2(svc, "grep -c 'hu deploy ok=0' " + WD + "/exp.log 2>/dev/null");
-        if (huDeploy != null && huDeploy.trim().startsWith("1")) {
-            say("[E-HU-DEPLOY] exploit 跑完但 hu 转发器部署失败（rootsvc: hu deploy ok=0）—— 本次开机内核状态可能不稳，不要继续激活 KSU。");
-            say("[i] 请重启手机后重试。");
-            step(3, ST_FAIL, "hu 部署失败(ok=0)：重启手机后再试");
-            setProg(0, "失败：hu 部署失败，重启后再试");
+        /* v8.8: exploit 的 CFI 阶段失败（misc_fops 没写进去）→ 内核状态半坏，绝不继续 KSU 激活。
+           注：v8.7 曾把 "hu deploy ok=0" 当失败 —— 那是误判（ok=0 是成功，hu 之后照样 uid=0），该检查已删除。 */
+        String cfiBad = zsh2(svc, "grep -c 'cfi stage failed' " + EXP_LOG + " 2>/dev/null");
+        if (cfiBad != null && cfiBad.trim().startsWith("1")) {
+            say("[E-S2-CFI] exploit 的 CFI 阶段失败（cfi stage failed，misc_fops 没写进去）—— 不要继续，直接重启手机后再试。");
+            step(3, ST_FAIL, "exploit CFI 失败：重启手机后再试");
+            setProg(0, "失败：CFI 失败，重启后再试");
             syncDiag(svc);
             return;
         }
@@ -1472,9 +1546,26 @@ public class MainActivity extends Activity {
         int rc = zsh(60000, svc, hu + " -c \"sh " + K + "/ksu_setup.sh " + K + "\"");
         say("[i] ksu_setup.sh rc=" + rc);
 
+        /* v8.8: KSU 安装校验 —— su / ksud 在不在 + 可执行 */
+        String inst = tidy(zsh2(svc, hu + " -c \"[ -x /data/adb/su ] && [ -x /data/adb/ksu/bin/ksud ] && echo INSTALL_OK || echo INSTALL_MISSING\""));
+        if (!inst.contains("INSTALL_OK")) {
+            say("[E-KSU-INSTALL] KSU 安装校验失败：/data/adb/su 或 /data/adb/ksu/bin/ksud 缺失/不可执行（" + (inst.length() == 0 ? "无输出" : inst) + "）");
+            step(5, ST_FAIL, "KSU 安装校验失败（su/ksud 缺失）");
+            setProg(0, "失败");
+            syncDiag(svc);
+            return;
+        }
+        say("[i] 安装校验: /data/adb/su + ksud 可执行 √");
         setProg(96, "KSU 验证 su");
         String sid = tidy(zsh2(svc, hu + " -c \"/data/adb/su -c id\""));
         String ksc = tidy(zsh2(svc, hu + " -c \"/data/adb/ksu/bin/ksud --self-check 2>&1 | head -1\""));
+        if (!ksc.contains("version=")) {
+            say("[E-KSU-INSTALL] KSU 安装校验失败：ksud --self-check 没返回 version（" + (ksc.length() == 0 ? "无输出" : ksc) + "）");
+            step(5, ST_FAIL, "ksud 自检失败");
+            setProg(0, "失败");
+            syncDiag(svc);
+            return;
+        }
         boolean ok = sid.contains("uid=0");
         say((ok ? "[OK] " : "[E-KSU-VERIFY] ") + "su: " + (sid.length() == 0 ? "无输出" : sid));
         if (ksc.length() > 0) say("[i] ksud: " + ksc);
@@ -1561,9 +1652,26 @@ public class MainActivity extends Activity {
         int rc = sh(60000, hup, "-c", "sh " + K + "/ksu_setup.sh " + K);
         say("[i] ksu_setup.sh rc=" + rc);
 
+        /* v8.8: KSU 安装校验 —— su / ksud 在不在 + 可执行 */
+        String inst = tidy(sh2(30000, hup, "-c", "[ -x /data/adb/su ] && [ -x /data/adb/ksu/bin/ksud ] && echo INSTALL_OK || echo INSTALL_MISSING"));
+        if (!inst.contains("INSTALL_OK")) {
+            say("[E-KSU-INSTALL] KSU 安装校验失败：/data/adb/su 或 /data/adb/ksu/bin/ksud 缺失/不可执行（" + (inst.length() == 0 ? "无输出" : inst) + "）");
+            step(5, ST_FAIL, "KSU 安装校验失败（su/ksud 缺失）");
+            setProg(0, "失败");
+            syncDiagLocal();
+            return;
+        }
+        say("[i] 安装校验: /data/adb/su + ksud 可执行 √");
         setProg(93, "KSU 验证 su");
         String sid = tidy(sh2(30000, hup, "-c", "/data/adb/su -c id"));
         String ksc = tidy(sh2(30000, hup, "-c", "/data/adb/ksu/bin/ksud --self-check 2>&1 | head -1"));
+        if (!ksc.contains("version=")) {
+            say("[E-KSU-INSTALL] KSU 安装校验失败：ksud --self-check 没返回 version（" + (ksc.length() == 0 ? "无输出" : ksc) + "）");
+            step(5, ST_FAIL, "ksud 自检失败");
+            setProg(0, "失败");
+            syncDiagLocal();
+            return;
+        }
         boolean ok = sid.contains("uid=0");
         say((ok ? "[OK] " : "[E-KSU-VERIFY] ") + "su: " + (sid.length() == 0 ? "无输出" : sid));
         if (ksc.length() > 0) say("[i] ksud: " + ksc);
@@ -1788,35 +1896,24 @@ public class MainActivity extends Activity {
         }
     }
 
-    /* 一键重启：① hu relay → ② Shizuku shell（svc power reboot / reboot / sys.powerctl） → ③ su */
+    /* 一键重启（v8.8）：① Shizuku shell（同 adb shell 的 shell 域，直接 reboot） → ② su
+       注意：v8.7 及以前先走 hu relay 的 `hu -c reboot` —— 实测会把系统冻住卡死，已彻底不用 hu 重启。 */
     void doReboot() throws Exception {
         say("===== 一键重启 =====");
         boolean sent = false;
 
-        /* ① hu relay（exploit 通道活着时最稳） */
+        /* ① Shizuku shell（同 adb shell 的 shell 域） */
         try {
-            File hu = new File(pl, "hu");
-            if (hu.exists() && sh(5000, hu.getPath(), "-c", "id") == 0) {
-                say("[i] 通道 = hu relay → reboot");
-                try { sh(5000, hu.getPath(), "-c", "reboot"); } catch (Throwable ignored) {}
+            IShizukuService svc = zsvcQuiet();
+            if (svc != null) {
+                say("[i] 通道 = Shizuku shell → reboot");
+                svc.newProcess(new String[]{"/system/bin/sh", "-c",
+                    "reboot; svc power reboot; setprop sys.powerctl reboot"}, null, "/");
                 sent = true;
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) { say("[!] Shizuku 通道重启失败: " + t); }
 
-        /* ② Shizuku shell（同 adb shell 的 shell 域） */
-        if (!sent) {
-            try {
-                IShizukuService svc = zsvc();
-                if (svc != null) {
-                    say("[i] 通道 = Shizuku shell → svc power reboot");
-                    svc.newProcess(new String[]{"/system/bin/sh", "-c",
-                        "svc power reboot 2>/dev/null; reboot 2>/dev/null; setprop sys.powerctl reboot 2>/dev/null"}, null, "/");
-                    sent = true;
-                }
-            } catch (Throwable t) { say("[!] Shizuku 通道重启失败: " + t); }
-        }
-
-        /* ③ su */
+        /* ② su */
         if (!sent) {
             String su = suBin();
             if (su != null) {
@@ -1830,8 +1927,8 @@ public class MainActivity extends Activity {
             say("[E-REBOOT] 没有可用通道（Shizuku 未激活/未授权，也没 root）—— 只能长按电源键或电脑 adb reboot");
             return;
         }
-        Thread.sleep(3000);
-        say("[!] 3 秒了还没重启 —— 可能被系统拒绝；先激活 Shizuku 再点【重启】，或长按电源键");
+        Thread.sleep(4000);
+        say("[!] 4 秒了还没重启 —— 可能被系统拒绝；先激活 Shizuku 再点【重启】，或长按电源键");
     }
 
     /* ==================== v5.7: 一键环境检测（root 权限 / 框架 / 环境） ==================== */
