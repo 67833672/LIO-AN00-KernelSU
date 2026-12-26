@@ -54,6 +54,7 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 ### docs/
 
 - `使用说明.txt` — 文本版使用说明。
+- `更新日志-v9.2.txt` — v9.2 的改动记录（自动重启前先弹窗提示，5 秒倒计时）
 - `更新日志-v9.1.txt` — v9.1 的改动记录（病态式日志：命令进出 / [step] / [env] 快照）
 - `更新日志-v9.0.txt` — v9.0 的改动记录（单通道 + 状态快照门禁 + 统一失败出口）
 - `更新日志-v8.11.txt` — v8.11 的改动记录（残留排查 + 清理 cve-exp64 临时文件）
@@ -107,7 +108,7 @@ sh pc_exploit.sh              # 1) 跑 exploit
 - exploit 有失败概率（CFI failed 等）：重启手机，开机等 60–80 秒再试；同一次开机不要连续重试。
 - **加载 ko 卡住 / 超时**：第 5 步超过 60 秒没反应，日志出现 `E-KSU-TIMEOUT` → v9.0 起自动重启换开机；同一次开机再点也会先被 `E-NOT-CLEAN` 门禁拦住。
 - **exploit 失败后不再硬撑**：超时（`E-S2-TIMEOUT`）或 CFI 阶段失败（`E-S2-CFI`）直接判失败并停住，不再继续「KSU 激活」。（v8.7 的 `E-HU-DEPLOY` 是误判——`hu deploy ok=0` 其实是成功，已删。）
-- **v9.0 起：统一失败出口** `fail(code)`：随机类（`E-S2-CFI` / `E-S2-TIMEOUT` / `E-S2-PANIC` / `E-S2-STUCK` / `E-S2-EX` / `E-ROOT-VERIFY` / `E-KSU-SLIDE` / `E-KSU-CFI` / `E-KSU-TIMEOUT` / `E-KSU-LOAD` / `E-NOT-CLEAN`）自动重启；代码/前置类（`E-DEVICE` / `E-SHIZUKU` / `E-S1-DEPLOY` / `E-S1-PERM` / `E-KSU-INSTALL` / `E-KSU-VERIFY`）停住报码。失败表见 `docs/更新日志-v9.0.txt`。
+- **v9.0 起：统一失败出口** `fail(code)`：随机类（`E-S2-CFI` / `E-S2-TIMEOUT` / `E-S2-PANIC` / `E-S2-STUCK` / `E-S2-EX` / `E-ROOT-VERIFY` / `E-KSU-SLIDE` / `E-KSU-CFI` / `E-KSU-TIMEOUT` / `E-KSU-LOAD` / `E-NOT-CLEAN`）自动重启；代码/前置类（`E-DEVICE` / `E-SHIZUKU` / `E-S1-DEPLOY` / `E-S1-PERM` / `E-KSU-INSTALL` / `E-KSU-VERIFY`）停住报码。失败表见 `docs/更新日志-v9.0.txt`。v9.2 起自动重启前会先弹窗提示（5 秒倒计时，可取消 / 立即重启）。
 - **v9.0 起只走 Shizuku shell 单通道**（同 adb shell 的 shell 域）；app 域 exploit 兜底 / app 域 hu 通道已删。Shizuku 不在/未授权 → `E-SHIZUKU` 提示去激活。
 - **状态快照门禁**：每次点【一键提权】先打 `[snap] boot=… 开机=…s Shizuku=… ksu=… hu=… su=… 本次开机已试过=… /dev/ashmem 节点=…`；本次开机试过 / hu 残留 / ksu 半截 → `E-NOT-CLEAN` 自动重启；已在线（ksu+su uid=0）→ 只做状态确认；开机 < 60s 先冷却。
 - **CFI 失败不会崩内核**：失败日志里 `errno=25 / write_ret=-1 / dirty=0` —— 写原语没生效，misc_fops 没被改，内核原样，所以能照常回桌面；真正危险的是写进去了没还原（`dirty=1`）的半脏状态。

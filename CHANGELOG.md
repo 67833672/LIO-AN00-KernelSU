@@ -2,6 +2,12 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.2（versionCode 29）— 2026-12-26
+
+- 自动重启前先弹窗提示：`autoRebootAfterFail` 改成 AlertDialog「需要重启手机」→ 显示错误码 + 原因，[立即重启] / [取消]，不操作 5 秒倒计时自动重启；弹窗失败兜底直接重启
+- 影响 `fail(..., reboot=true)` 的全部失败（E-NOT-CLEAN / E-S2-CFI / E-S2-TIMEOUT / E-S2-PANIC / E-S2-STUCK / E-S2-EX / E-ROOT-VERIFY / E-KSU-SLIDE / E-KSU-CFI / E-KSU-TIMEOUT / E-KSU-LOAD）
+- 本地未发布构建：7,336,948 B，sha256 `c051d90bbf1dafb3a12c05faa48d0aa268b2732a08388076ba2e3e6da34a21b7`
+
 ## v9.1（versionCode 28）— 2026-12-26
 
 - 病态式日志：命令进出（`[cmd:sh]` / `[cmd:sh2]` / `[cmd:zsh]` / `[cmd:zsh2]` + 耗时 + 输出 `[out:*]`）、`[step]` 状态变化、`[env]` 环境快照（APP/机型/内核/boot_id/Shizuku/getprop/modules/kptr_restrict/管理器 uid/payloadBad/tmp/ashmem/hagisk_dev/data-adb/SELinux/payload 清单）全写进日志

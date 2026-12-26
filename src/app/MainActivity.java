@@ -1831,10 +1831,37 @@ public class MainActivity extends Activity {
         }
     }
 
-    /* v8.10: 致命失败后自动重启 —— 不用再手动长按电源键；开机后重新激活 Shizuku，再点【一键提权】 */
+    /* v8.10: 致命失败后自动重启 —— v9.2: 先弹窗提示（5 秒倒计时，可取消 / 立即重启）再重启 */
     void autoRebootAfterFail(String why) {
-        say("[i] " + why + " → 自动重启手机；开机后重新激活 Shizuku，再点【一键提权】");
-        try { doReboot(); } catch (Throwable t) { say("[E-REBOOT] 自动重启失败: " + t); }
+        say("[i] " + why + " → 弹窗提示后自动重启（5 秒倒计时，可取消）");
+        final Runnable[] fire = new Runnable[1];
+        fire[0] = () -> new Thread(() -> {
+            try { doReboot(); } catch (Throwable t) { say("[E-REBOOT] 自动重启失败: " + t); }
+        }, "reboot").start();
+        h.post(() -> {
+            try {
+                new android.app.AlertDialog.Builder(this)
+                    .setTitle("需要重启手机")
+                    .setMessage(why + "\n\n5 秒后自动重启。\n开机后重新激活 Shizuku，再点【一键提权】。")
+                    .setNegativeButton("取消", (d, w) -> {
+                        h.removeCallbacks(fire[0]);
+                        say("[i] 已取消自动重启 —— 需要时点【重启】或长按电源键");
+                    })
+                    .setPositiveButton("立即重启", (d, w) -> {
+                        h.removeCallbacks(fire[0]);
+                        fire[0].run();
+                    })
+                    .setOnCancelListener(d -> {
+                        h.removeCallbacks(fire[0]);
+                        say("[i] 已取消自动重启");
+                    })
+                    .show();
+            } catch (Throwable t) {
+                say("[!] 弹窗失败，直接重启: " + t);
+                fire[0].run();
+            }
+        });
+        h.postDelayed(fire[0], 5000);
     }
 
     /* v9.0: 统一失败出口 —— 所有失败都走这里：

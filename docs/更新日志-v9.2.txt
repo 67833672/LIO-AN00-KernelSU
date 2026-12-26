@@ -1,0 +1,22 @@
+LY提权 v9.2（com.lio.oneroot, versionCode 29, versionName 9.2）  2026-12-26
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[改动] 自动重启前先弹窗提示（autoRebootAfterFail）
+- 以前：失败 → 直接 doReboot()（没有提示）
+- 现在：失败 → AlertDialog「需要重启手机」
+    · 正文：错误码 + 失败原因
+    · 按钮：[立即重启] / [取消]
+    · 点【取消】或点空白关掉 → 不重启（只记日志）
+    · 不操作 → 5 秒倒计时到点自动 doReboot()
+    · 弹窗失败（比如 Activity 已结束）→ 兜底直接 doReboot()
+- 手动【重启】按钮不变（本来就有确认框）
+- 影响范围：fail(..., reboot=true) 的所有失败
+  （E-NOT-CLEAN / E-S2-CFI / E-S2-TIMEOUT / E-S2-PANIC / E-S2-STUCK / E-S2-EX / E-ROOT-VERIFY /
+   E-KSU-SLIDE / E-KSU-CFI / E-KSU-TIMEOUT / E-KSU-LOAD）
+
+[版本]
+- versionCode 28 → 29，versionName 9.1 → 9.2；签名不变（CN=oneroot）
+- payload 未动（PAYLOAD_VER 仍 8.8）
+- 本地构建（未发布）：7,336,948 B，sha256 c051d90bbf1dafb3a12c05faa48d0aa268b2732a08388076ba2e3e6da34a21b7
