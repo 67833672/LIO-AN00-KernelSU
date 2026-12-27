@@ -7,9 +7,6 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 
 不用解 bootloader，不刷 boot / TWRP，不改系统分区。重启失效，再点一次就行。
 
-> **注意：LY提权 APK 正在修复，暂不提供。** 仓库里已经删掉提权 APK（`apk/` 只留 KernelSU 管理器），
-> 源码、payload、文档照常保留；修好后再放出来。
-
 ## 适配
 
 | 项 | 值 |
@@ -25,8 +22,8 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 
 ### apk/
 
-- ~~`LY提权-v9.5.apk`~~ — 手机端提权 APP（包名 `com.lio.oneroot`）。**正在修复，暂不提供，已从仓库删除**；修好后另发。
-  （原先的说明：顶部是设备/系统卡片，【一键提权】走 6 步进度（每步标了默认耗时），【一键检测】查设备 / Root / 框架 / 环境；每次提权结束自动存日志到 `/sdcard/OneRoot/`，右上角可另存；内置的 payload 和本仓库 `payload/` 是同一套，不依赖电脑；签名证书 SHA-256 `0dd73c9a…`，可直接覆盖 v8.7~v8.11。）
+- `LY提权-v9.18.apk` — 手机端提权 APP（包名 `com.lio.oneroot`，versionCode 45）。顶部是设备/系统卡片，【一键提权】先弹「选择提权方案」选方案一（自研 repro）/ 方案二（华子版）→ 6 步进度（每步标了默认耗时），【一键检测】查设备 / Root / 框架 / 环境；每次提权结束自动存日志到 `/sdcard/OneRoot/`，右上角可另存；内置的 payload 和本仓库 `payload/` 是同一套，不依赖电脑；签名证书 SHA-256 `0dd73c9a…`，可直接覆盖 v8.7 起的所有版本。
+
 - `KernelSU-manager.apk` — KernelSU 管理器 v3.3.2（UAPI 7）。提权完打开它，应显示「工作中 [越狱模式]」；su 授权、模块开关也在这里。
 
 ### payload/
@@ -48,13 +45,14 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 
 ### src/app/
 
-- `MainActivity.java` — LY提权 v9.5 的全部源码（单 Activity；除 Shizuku 接口外只用 Android 自带 API）。
+- `MainActivity.java` — LY提权 v9.18 的全部源码（单 Activity；除 Shizuku 接口外只用 Android 自带 API）。
 - `AndroidManifest.xml` — 清单。
 - `build.sh` — 原云主机用的构建脚本（aapt2 → javac → d8 → zipalign → apksigner），里面的 ROOT/SDK 路径是写死的，换机器要自己改；仓库不包含签名密钥和 Shizuku 依赖 jar。
 
 ### docs/
 
 - `使用说明.txt` — 文本版使用说明。
+- `更新日志-v9.8.txt` ~ `更新日志-v9.18.txt` — v9.8 到 v9.18 各版改动记录（最新 v9.18：删掉测试用统计；v9.17：getFilesDir 锁死修复；v9.16：方案按钮去后缀；v9.15：双方案选择；v9.12：失败后改弹确认框）。
 - `更新日志-v9.7.txt` — v9.7 的改动记录（CFI 误判修复：只看最后一次 CFI 事件）
 - `更新日志-v9.6.txt` — v9.6 的改动记录（冷却 40s / 重启弹窗 10s / hu relay 轮询等待）
 - `更新日志-v9.5.txt` — v9.5 的改动记录（清两处小残留 + 冲突检查）
@@ -73,9 +71,7 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 
 ## 使用方法（手机端）
 
-> **APK 正在修复，暂不提供** —— 下面写的是修好后的用法。
-
-1. 装 `apk/LY提权-v9.5.apk`（修好后会放回 `apk/`）。华为提示未备案 / 风险时：继续安装 → 输华为帐号密码。
+1. 装 `apk/LY提权-v9.18.apk`。华为提示未备案 / 风险时：继续安装 → 输华为帐号密码。
 2. 打开「LY提权」，点【一键提权】→ 先弹「选择提权方案」选方案一（自研 repro）/ 方案二（华子 cve.so）→ 等 6 步跑完：环境校验 → 准备 payload → 部署到 shell 域 → exploit 提权 → 加载 kernelsu.ko → 安装 su / ksud 并验证。exploit 这一般要 20–70 秒。**v9.0 起只走 Shizuku 一条通道**（同 adb shell 的 shell 域），Shizuku 要先激活。提权过程中保持 APP 在前台；**同一次开机只允许跑一发**——试过/失败后再点会报 `E-NOT-CLEAN` 自动重启换开机，开机后重新激活 Shizuku 再点。
 3. 装 `apk/KernelSU-manager.apk`，打开后应显示「工作中 [越狱模式]」。
 4. 手机重启后 root 会掉，再点一次【一键提权】。
@@ -111,12 +107,12 @@ sh pc_exploit.sh              # 1) 跑 exploit
 ## 注意 / 已知问题
 
 - 只验证过 LIO-AN00 + 4.2.0.136 + 内核 5.10.43。
-- exploit 有失败概率（CFI failed 等）：重启手机，开机等 60–80 秒再试；同一次开机不要连续重试。
-- **加载 ko 卡住 / 超时**：第 5 步超过 60 秒没反应，日志出现 `E-KSU-TIMEOUT` → v9.0 起自动重启换开机；同一次开机再点也会先被 `E-NOT-CLEAN` 门禁拦住。
+- exploit 有失败概率（CFI failed 等）：重启手机，开机等 40 秒以上再试；同一次开机不要连续重试。
+- **加载 ko 卡住 / 超时**：第 5 步超过 60 秒没反应，日志出现 `E-KSU-TIMEOUT`；同一次开机再点也会先被 `E-NOT-CLEAN` 门禁拦住。
 - **exploit 失败后不再硬撑**：超时（`E-S2-TIMEOUT`）或 CFI 阶段失败（`E-S2-CFI`）直接判失败并停住，不再继续「KSU 激活」。（v8.7 的 `E-HU-DEPLOY` 是误判——`hu deploy ok=0` 其实是成功，已删。）
-- **v9.0 起：统一失败出口** `fail(code)`：随机类（`E-S2-CFI` / `E-S2-TIMEOUT` / `E-S2-PANIC` / `E-S2-STUCK` / `E-S2-EX` / `E-ROOT-VERIFY` / `E-KSU-SLIDE` / `E-KSU-CFI` / `E-KSU-TIMEOUT` / `E-KSU-LOAD` / `E-NOT-CLEAN`）自动重启；代码/前置类（`E-DEVICE` / `E-SHIZUKU` / `E-S1-DEPLOY` / `E-S1-PERM` / `E-KSU-INSTALL` / `E-KSU-VERIFY`）停住报码。失败表见 `docs/更新日志-v9.0.txt`。v9.2 起自动重启前会先弹窗提示（5 秒倒计时，可取消 / 立即重启）。
+- **v9.0 起：统一失败出口** `fail(code)`：随机类（`E-S2-CFI` / `E-S2-TIMEOUT` / `E-S2-PANIC` / `E-S2-STUCK` / `E-S2-EX` / `E-ROOT-VERIFY` / `E-KSU-SLIDE` / `E-KSU-CFI` / `E-KSU-TIMEOUT` / `E-KSU-LOAD` / `E-NOT-CLEAN`）自动重启；代码/前置类（`E-DEVICE` / `E-SHIZUKU` / `E-S1-DEPLOY` / `E-S1-PERM` / `E-KSU-INSTALL` / `E-KSU-VERIFY`）停住报码。失败表见 `docs/更新日志-v9.0.txt`。v9.12 起失败后不自动重启：随机类失败弹确认框（取消 / 重启 → 确认重启 → 5 秒倒计时后重启手机）；代码/前置类停住只报码。
 - **v9.0 起只走 Shizuku shell 单通道**（同 adb shell 的 shell 域）；app 域 exploit 兜底 / app 域 hu 通道已删。Shizuku 不在/未授权 → `E-SHIZUKU` 提示去激活。
-- **状态快照门禁**：每次点【一键提权】先打 `[snap] boot=… 开机=…s Shizuku=… ksu=… hu=… su=… 本次开机已试过=… /dev/ashmem 节点=…`；本次开机试过 / hu 残留 / ksu 半截 → `E-NOT-CLEAN` 自动重启；已在线（ksu+su uid=0）→ 只做状态确认；开机 < 60s 先冷却。
+- **状态快照门禁**：每次点【一键提权】先打 `[snap] boot=… 开机=…s Shizuku=… ksu=… hu=… su=… 本次开机已试过=… /dev/ashmem 节点=…`；本次开机试过 / hu 残留 / ksu 半截 → `E-NOT-CLEAN` 自动重启；已在线（ksu+su uid=0）→ 只做状态确认；开机 < 40s 先冷却。
 - **CFI 失败不会崩内核**：失败日志里 `errno=25 / write_ret=-1 / dirty=0` —— 写原语没生效，misc_fops 没被改，内核原样，所以能照常回桌面；真正危险的是写进去了没还原（`dirty=1`）的半脏状态。
 - **部署校验**：部署到 shell 域后逐个校验文件存在 / 大小（`E-S1-DEPLOY`）与可执行权限（`E-S1-PERM`）；内部 / 外部 payload 也校验（缺文件或大小不对自动重解压；`PAYLOAD_VER` 8.9 升级首跑清掉旧版残留）。
 - **KSU 安装校验**：`ksu_setup.sh` 后校验 `/data/adb/su`、`/data/adb/ksu/bin/ksud` 可执行且 `ksud --self-check` 有 `version=`，不过报 `E-KSU-INSTALL`。
