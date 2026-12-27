@@ -1,0 +1,27 @@
+LY提权 v9.8（com.lio.oneroot, versionCode 35, versionName 9.8）  2026-12-27
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[修病灶：09:07 那场“卡 rootsvc 阶段”假死]
+- 现场（D:\OneRoot日志_20261227\卡rootsvc-0911\）：
+  exp.log 完整成功：cfi write ret=35 → restore done → hvc3 redirect live
+  → exploit completed attempt=1/8 elapsed_ms=50000 → rootsvc: hu deploy ok=0（=成功）。
+  但 app 的 diag.log 在 09:08:02.520（s2 回显到 "sidtab leaf[13]"）之后一行都没有：
+  exp.log 后面的 leaf[14..51]/completed 都没回显，800ms 一次的 tail 轮询也没了
+  → 界面永远停在 68%「rootsvc 阶段」，等了 3 分钟。
+- 病灶：say() 里 synchronized(diagAll) 拿着锁做 diag.log 文件写 + fos.getFD().sync()。
+  09:08:02.52 写盘那一下卡住 → 持锁线程不放 → s2 回显线程 / 轮询线程全在 say() 的锁上等死
+  → 整个主流程假死（主线程 UI 还活着，09:10:07 还能读到 68%）。
+  150s 超时也说不出来（超时提示也要过 say() → 一样卡锁）。
+- 修法：say() 的 diagAll 锁里只留内存 append；写盘挪到独立的 diag-w 线程异步做
+  （LinkedBlockingQueue 封顶 50000 行，offer 满了丢新行；Log.i 也挪到 diag-w）。
+  业务线程调 say() 永不阻塞，日志 IO 再卡也拖不死提权流程。
+
+[前情]
+- v9.7：CFI 误判改看最后一次 CFI 事件（grep -E 'cfi stage failed|cfi write ret=' | tail -1）
+- v9.6：冷却 40s；重启弹窗 10s；hu -c id 改轮询（800ms×20）
+
+[版本]
+- versionCode 34 → 35，versionName 9.7 → 9.8；签名不变（CN=oneroot，0dd73c9a…）
+- 本地构建：7,341,044 B，sha256 f83d38373890eb75671c4eec063fb1431d8ee0e44810c9170059cf79691424dc

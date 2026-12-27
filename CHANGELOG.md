@@ -2,6 +2,10 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.8（versionCode 35）— 2026-12-27
+
+- 修假死病灶：`say()` 在 `synchronized(diagAll)` 里做 diag.log 写盘 + `fd.sync()` —— 09:07 那场写盘卡住持锁，s2 回显线程 / 800ms 轮询线程全等锁假死（界面停 68%「rootsvc 阶段」，而 exp.log 显示 exploit 已成功 completed + hu deploy）。改为锁里只做内存 append，写盘由独立 `diag-w` 线程走 `LinkedBlockingQueue`（封顶 50000）异步做，业务线程永不阻塞
+- 本地构建：7,341,044 B，sha256 `f83d38373890eb75671c4eec063fb1431d8ee0e44810c9170059cf79691424dc`
 ## v9.7（versionCode 34）— 2026-12-27
 
 - 修 CFI 误判：exploit 内部重试后 CFI 成功（cfi write ret=35）但日志里有早期 cfi stage failed → 旧 grep -c 误杀。改看最后一次 CFI 事件（grep -E 'cfi stage failed|cfi write ret=' | tail -1）

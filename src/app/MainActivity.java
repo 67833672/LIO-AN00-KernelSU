@@ -777,23 +777,46 @@ public class MainActivity extends Activity {
                 int nl = diagAll.indexOf("\n", cut);
                 diagAll.delete(0, nl > 0 ? nl + 1 : cut);
             }
-            try { android.util.Log.i("oneroot", line); } catch (Throwable ignored) {}
-            try {
-                java.io.File ext = getExternalFilesDir(null);
-                java.io.File dfile = new java.io.File(ext, "diag.log");
-                /* v9.3: diag.log 超 8MB 轮转成 diag.log.old（防空间被日志吃光） */
-                if (dfile.length() > DIAG_FILE_MAX) {
-                    java.io.File old = new java.io.File(ext, "diag.log.old");
-                    old.delete();
-                    dfile.renameTo(old);
-                }
-                java.io.FileOutputStream fos = new java.io.FileOutputStream(dfile, true);
-                fos.write((line + "\n").getBytes());
-                fos.flush();
-                fos.getFD().sync(); /* panic 时强制落盘，防止 page cache 回滚丢日志 */
-                fos.close();
-            } catch (Throwable ignored) {}
         }
+        /* v9.8: 写盘移出锁外 + 改异步。09:07 卡死病灶：say() 持着 diagAll 锁做 diag.log 写盘 + fd.sync()，
+           存储 IO 一卡，s2 回显线程 / 800ms 轮询线程全在锁上等死 → 界面永远停在 68% "rootsvc 阶段"，
+           而 exploit 其实已经成功跑完。现在调用方只入队，绝不阻塞；写盘由单独的 diag-w 线程做。 */
+        startDiagWriter();
+        diagQ.offer(line);
+    }
+
+    /* v9.8: 异步 diag.log 写入队列 + 唯一写线程（队列封顶 5 万行，满了丢新行，绝不反压业务线程） */
+    static final java.util.concurrent.LinkedBlockingQueue<String> diagQ =
+        new java.util.concurrent.LinkedBlockingQueue<>(50000);
+    final java.util.concurrent.atomic.AtomicBoolean diagWStarted = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    void startDiagWriter() {
+        if (!diagWStarted.compareAndSet(false, true)) return;
+        Thread w = new Thread(() -> {
+            while (true) {
+                String ln;
+                try { ln = diagQ.take(); } catch (Throwable t) { continue; }
+                try { android.util.Log.i("oneroot", ln); } catch (Throwable ignored) {}
+                try {
+                    java.io.File ext = getExternalFilesDir(null);
+                    if (ext == null) continue;
+                    java.io.File dfile = new java.io.File(ext, "diag.log");
+                    /* v9.3: diag.log 超 8MB 轮转成 diag.log.old（防空间被日志吃光） */
+                    if (dfile.length() > DIAG_FILE_MAX) {
+                        java.io.File old = new java.io.File(ext, "diag.log.old");
+                        old.delete();
+                        dfile.renameTo(old);
+                    }
+                    java.io.FileOutputStream fos = new java.io.FileOutputStream(dfile, true);
+                    fos.write((ln + "\n").getBytes());
+                    fos.flush();
+                    fos.getFD().sync(); /* panic 时强制落盘，防止 page cache 回滚丢日志 */
+                    fos.close();
+                } catch (Throwable ignored) {}
+            }
+        }, "diag-w");
+        w.setDaemon(true);
+        w.start();
     }
 
     /* ==================== v8.5 日志目录：/sdcard/OneRoot/（App 自建文件夹，不再写 Download） ==================== */
