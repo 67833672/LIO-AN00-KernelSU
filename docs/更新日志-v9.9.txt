@@ -1,0 +1,23 @@
+LY提权 v9.9（com.lio.oneroot, versionCode 36, versionName 9.9）  2026-12-27
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[09:29 场次“卡在加载 ko”的排查结论]
+- 事实：loader 输出到 "[*] init_module(buf,len,params) flags=0" 后没返回；
+  ~30.4s 时 hu 通道断了 → zsh 拿到 rc=-98（waitFor 异常，没返回码）→ 之后 zsh2 (Shizuku) 全 null
+  → app 走 E-KSU-LOAD（不是 E-KSU-TIMEOUT）。
+- 现场：ps -A 里 [load_ko_lio_tas] R 状态一直在烧 CPU（utime 每秒 +100 ticks，5 分钟+）；
+  /dev/.hagisk_dev 消失（hu relay 挂了）。→ 是 init_module 在内核里自旋，不是 app 的 bug，也不是超时误报。
+- 与此前对照：昨天“Shizuku 通道 4/4 成功、app 域 hu 通道 3/5 卡”的结论被今天这一发推翻 ——
+  Shizuku 通道也会中招 → 属 load_module 路径概率性内核死循环（通道无关）。
+
+[v9.9 改了什么]
+- lrc == -98 与 -99 同等处理（E-KSU-TIMEOUT + markLoadHung）：不再把“没拿到返回码”误报成 E-KSU-LOAD。
+- zsh2 读 /proc/modules 拿不到（hu/Shizuku 已断）时，改用 app 域 sh2 再读一次 /proc/modules 判定。
+- 挂死时补记 loader_steps（/data/local/tmp/loader_steps，loader 自己写的步进标记）到日志。
+- 挂死文案写明：init_module 没返回（内核里自旋）→ 本次开机不要再点，直接让它自动重启。
+
+[版本]
+- versionCode 35 → 36，versionName 9.8 → 9.9；签名不变（CN=oneroot，0dd73c9a…）
+- 本地构建：7,341,044 B，sha256 782fad4372f4c6077a7372431145e6f8ec674d7942669edca0e8adf4a2af4c66

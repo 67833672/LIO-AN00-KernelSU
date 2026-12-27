@@ -1681,10 +1681,21 @@ public class MainActivity extends Activity {
                 return;
             }
             String chk = tidy(zsh2(svc, hu + " -c \"grep -c '^kernelsu ' /proc/modules\""));
+            /* v9.9: 09:29 场次 init_module 在内核里自旋（[load_ko_lio_tas] R 烧 100% CPU）→ hu/Shizuku 全断 →
+               zsh2 直接 null。这里改用 app 域 sh2 再读一次 /proc/modules（app 能读，不依赖 Shizuku）。 */
             if (!chk.startsWith("1")) {
-                if (lrc == -99) {
+                String chk2 = tidy(sh2(4000, "sh", "-c", "grep -c '^kernelsu ' /proc/modules 2>/dev/null"));
+                if (chk2.startsWith("1")) chk = chk2;
+            }
+            if (!chk.startsWith("1")) {
+                /* v9.9: 以前只认 -99；-98（waitFor 异常 / 远端死亡没拿到返回码）会掉进 E-KSU-LOAD 把内核自旋误报成
+                   「未加载成功」且不记挂死标记。现在 -99 和 -98 都按挂死走 E-KSU-TIMEOUT。 */
+                if (lrc == -99 || lrc == -98) {
+                    say("[i] loader 返回码 lrc=" + lrc + "（-99=60s 超时 / -98=没拿到返回码：waitFor 异常或通道已断）");
+                    String lst = tidy(zsh2t(svc, "cat /data/local/tmp/loader_steps 2>/dev/null | tr '\\n' ' '", 4000));
+                    say("[i] loader_steps=" + (lst.length() == 0 ? "（读不到）" : lst));
                     markLoadHung();
-                    fail(svc, 4, "E-KSU-TIMEOUT", "加载 kernelsu.ko 超时（60s 无返回）—— 本次开机不要再点【一键提权】，请重启手机后再试。", "kernelsu 加载超时（重启后再试）", true);
+                    fail(svc, 4, "E-KSU-TIMEOUT", "加载 kernelsu.ko 挂死：init_module 没返回（内核里自旋，loader 停在 init_module 那行）—— 本次开机不要再点【一键提权】，请重启手机后再试。", "kernelsu 加载挂死（重启后再试）", true);
                 } else {
                     fail(svc, 4, "E-KSU-LOAD", "kernelsu 未加载成功（看上方 loader 输出）", "kernelsu 未加载成功", true);
                 }

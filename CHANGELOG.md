@@ -2,6 +2,10 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.9（versionCode 36）— 2026-12-27
+
+- 09:29 卡加载 ko 复盘：init_module 在内核里自旋（`[load_ko_lio_tas]` R 状态烧 CPU，非 app bug；Shizuku 通道也会中招）。app 侧修：`lrc==-98` 与 `-99` 同等当挂死走 `E-KSU-TIMEOUT` + `markLoadHung`；zsh2 拿不到 /proc/modules 时改用 app 域 `sh2` 再判；挂死时补记 `/data/local/tmp/loader_steps`
+- 本地构建：7,341,044 B，sha256 `782fad4372f4c6077a7372431145e6f8ec674d7942669edca0e8adf4a2af4c66`
 ## v9.8（versionCode 35）— 2026-12-27
 
 - 修假死病灶：`say()` 在 `synchronized(diagAll)` 里做 diag.log 写盘 + `fd.sync()` —— 09:07 那场写盘卡住持锁，s2 回显线程 / 800ms 轮询线程全等锁假死（界面停 68%「rootsvc 阶段」，而 exp.log 显示 exploit 已成功 completed + hu deploy）。改为锁里只做内存 append，写盘由独立 `diag-w` 线程走 `LinkedBlockingQueue`（封顶 50000）异步做，业务线程永不阻塞
