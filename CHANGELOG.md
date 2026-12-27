@@ -2,6 +2,11 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.12（versionCode 39）— 2026-12-27
+
+- 失败后不再自动重启：改「需要重启手机」悬浮框 →【重启】→「确认重启」→【确认重启】/【取消】→ 确认后 5 秒倒计时 → doReboot（通道不变 Shizuku shell → su）。不点确认不重启；弹窗异常只记日志；rebootPromptOn 全分支复位
+- 构建：7,341,044 B，sha256 `e20ed576bd4f13f00d75746b924cee80839fc8ff2a979fca657f7c936af79484`（正式）/ `97a006c71851a19d1d5221b02546b20229c7c2cfaf5f054fdffadb247a6bd2cf`（debuggable 调试包，已装机）；dex 类数 165
+- 10:33 场事故：exploit 跑到 pi_cleanup 后内核自己崩了（10:34:08 重启），app 没调重启；与 10:16/10:26 的 E-S2-CFI 不同阶段
 ## v9.11（versionCode 38）— 2026-12-27
 
 - 09:56 卡在「验证 root」复盘：exploit 成功（18.27s）+ hu relay uid=0（step4 完成）后，`syncDiag()` 里 `getExternalFilesDir(null)` 走 FUSE 不返回 → worker 永久阻塞（界面 75%）；同时 diag-w 写盘线程没了（diag.log 停在 09:57:04.256）。与 09:07 同源：hvc3 permissive 之后 APP 访问外部存储卡死。修：diag.log 改写到 APP 内部存储；`extFilesPath()` 启动缓存，流程不再实时调 getExternalFilesDir；`syncDiag` 改独立线程 fire-and-forget（zdeploy 推）；`autoSaveRunLog` 放独立线程；`saveToUserDir` 不再由 APP 直写 /sdcard；加 45s 无日志看门狗提示；写线程没了会自动重启（队列>500）

@@ -1,0 +1,44 @@
+LY提权 v9.12（com.lio.oneroot, versionCode 39, versionName 9.12）  2026-12-27
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[v9.12 改了什么 —— 失败后不再自动重启，改成用户确认]
+- 旧行为（v9.2 ~ v9.11）：fail(..., reboot=true) → 弹「需要重启手机」+ 10 秒倒计时自动重启（可取消/立即重启）。
+- 新行为（v9.12）：
+  1) 失败 → 弹悬浮框「需要重启手机」+ 失败原因 → 按钮：【重启】/【取消】。
+     点【取消】→ 关闭，不重启（日志：[i] 已取消（不重启）—— 需要时点【重启】或长按电源键）。
+  2) 点【重启】→ 再弹「确认重启」→ 按钮：【确认重启】/【取消】。
+  3) 点【确认重启】→ 5 秒倒计时（日志每秒一行 [i] N 秒后重启 ...）→ doReboot（通道不变：Shizuku shell → su）。
+- 不再有任何自动重启倒计时：不点【确认重启】就不会重启。
+- 弹窗/确认框异常 → 只记日志，不自动重启（rebootPromptOn 复位）。
+- 取消/关闭/点外部 → rebootPromptOn 复位；doReboot 返回（4 秒还没重启）→ finally 里也复位，下次失败还弹。
+- 新增方法：askConfirmReboot(why)（第二层确认）、fireRebootDelayed(sec)（5→0 倒计时后起 reboot 线程）。
+
+[为什么] 用户要求：提权失败后不自动重启，弹悬浮框由用户确认；【重启】→【确认重启】/【取消】；确认后 5 秒倒计时再重启。
+
+[校验 —— 有没有新 bug / 旧 bug 复活]
+- 构建：javac 0；d8 四输入（classes.jar + api-classes.jar + prov-classes.jar + annotation.jar）→ dex 类数 165
+  （v9.11 是 162，+3 = 新代码的 lambda）；aapt2 / zipalign / apksigner OK；versionCode 39 / versionName 9.12。
+- 静态自查：
+  - 旧文案残留 0：「10 秒后自动重启」「已取消自动重启」「弹窗失败，直接重启」「h.postDelayed(fire[0]」全部消失；
+    「立即重启」只剩【重启】按钮自己确认框里的正文（与本次改动无关）。
+  - fail() 唯一调用点 `if (reboot) autoRebootAfterFail(code + " · " + ui);` 未动。
+  - doReboot / 重启发通道（Shizuku shell → su）未动（踩坑 #10 不复活）。
+  - 新路径不调任何外部存储 / getExternalFilesDir（踩坑 #8 FUSE 不复活）；无锁内 IO；无新线程做阻塞事（只有 doReboot 线程，原来就有）。
+  - rebootPromptOn 复位点：取消按钮（两层）、onCancelListener（两层）、弹窗/确认框 catch、doReboot finally —— 都齐。
+  - fireRebootDelayed(sec-1) 的 lambda 捕获形参 sec（final）合法；主线程 Handler 1 秒一跳，秒数 5→0 后起线程。
+  - 倒计时期间再点【一键提权】：busy 已在 finally 释放…（原逻辑），若被门禁挡 → 又进 fail → rebootPromptOn=true → 不重复弹。
+- 装机：10:37 装 LY提权-v9.12-dbg.apk（debuggable 调试包，代码与正式包一致，留 run-as 读内部 diag.log 的能力）；
+  `am start` → pid 13871 正常拉起；logcat -b crash 无新记录。
+- 产物：
+  - LY提权-v9.12.apk（正式） 7,341,044 B，sha256 e20ed576bd4f13f00d75746b924cee80839fc8ff2a979fca657f7c936af79484
+  - LY提权-v9.12-dbg.apk（调试）7,341,044 B，sha256 97a006c71851a19d1d5221b02546b20229c7c2cfaf5f054fdffadb247a6bd2cf
+
+[10:33 场事故记录（另一起，不是弹窗重启；v9.11 调试包）]
+- 10:33:26 一键提权（boot 10:27:23，uptime 362s，本次开机首试）
+  → exploit：… stamp_fds → consumer: trigger ret=0 errno=0 (cfs-nice) → pi_cleanup: dangling pi_blocked_on nulled (10:33:53.681)
+  → 之后没有任何日志（未到 "exploit chain complete"，未进 CFI 阶段）→ 10:34:08 手机重启（uptime 重置；
+    /data/local/tmp/exp.log 1562B 全 0x00）。
+  → app 侧没调重启（内部 diag.log 无 E-* 行、无「一键重启」行）→ 内核自己崩的（exploit 概率性事故）。
+- 与 10:16 / 10:26 的 E-S2-CFI（CFI probe errno=25）不是同一阶段。

@@ -2002,42 +2002,73 @@ public class MainActivity extends Activity {
         }
     }
 
-    /* v8.10: 致命失败后自动重启 —— v9.2: 先弹窗提示（倒计时，可取消 / 立即重启）再重启
-       v9.6: 倒计时 5 秒 → 10 秒（留时间保存东西） */
-    void autoRebootAfterFail(String why) {
-        if (rebootPromptOn) { say("[i] 重启弹窗已在倒计时，不重复弹（" + why + "）"); return; }
+    /* v8.10: 致命失败后提示重启 —— v9.2: 弹窗倒计时自动重启（5s）；v9.6: 5s → 10s
+       v9.12: 不再自动重启 —— 失败只弹悬浮框，由用户确认：
+              「需要重启手机」【重启】/【取消】 → 点【重启】再弹「确认重启」【确认重启】/【取消】
+              → 点【确认重启】后 5 秒倒计时 → 执行 doReboot */
+    void autoRebootAfterFail(final String why) {
+        if (rebootPromptOn) { say("[i] 重启悬浮框已在（不重复弹）：" + why); return; }
         rebootPromptOn = true;
-        say("[i] " + why + " → 弹窗提示后自动重启（10 秒倒计时，可取消）");
-        final Runnable[] fire = new Runnable[1];
-        fire[0] = () -> new Thread(() -> {
-            try { doReboot(); } catch (Throwable t) { say("[E-REBOOT] 自动重启失败: " + t); }
-        }, "reboot").start();
+        say("[i] " + why + " → 弹悬浮框，等用户确认是否重启（不自动重启）");
         h.post(() -> {
             try {
                 new android.app.AlertDialog.Builder(this)
                     .setTitle("需要重启手机")
-                    .setMessage(why + "\n\n10 秒后自动重启。\n开机后重新激活 Shizuku，再点【一键提权】。")
+                    .setMessage(why + "\n\n提权失败，建议重启手机换一次干净开机。\n是否重启？")
                     .setNegativeButton("取消", (d, w) -> {
-                        h.removeCallbacks(fire[0]);
                         rebootPromptOn = false;
-                        say("[i] 已取消自动重启 —— 需要时点【重启】或长按电源键");
+                        say("[i] 已取消（不重启）—— 需要时点【重启】或长按电源键");
                     })
-                    .setPositiveButton("立即重启", (d, w) -> {
-                        h.removeCallbacks(fire[0]);
-                        fire[0].run();
-                    })
+                    .setPositiveButton("重启", (d, w) -> askConfirmReboot(why))
                     .setOnCancelListener(d -> {
-                        h.removeCallbacks(fire[0]);
                         rebootPromptOn = false;
-                        say("[i] 已取消自动重启");
+                        say("[i] 已关闭重启悬浮框（不重启）");
                     })
                     .show();
             } catch (Throwable t) {
-                say("[!] 弹窗失败，直接重启: " + t);
-                fire[0].run();
+                rebootPromptOn = false;
+                say("[!] 弹悬浮框失败（不自动重启）: " + t);
             }
         });
-        h.postDelayed(fire[0], 10000);
+    }
+
+    /* v9.12: 第二次确认 ——【确认重启】/【取消】；确认后 5 秒倒计时再重启 */
+    void askConfirmReboot(final String why) {
+        try {
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("确认重启")
+                .setMessage("确认重启手机吗？\n\n点【确认重启】后 5 秒倒计时，到时自动重启。\n开机后重新激活 Shizuku，再点【一键提权】。")
+                .setNegativeButton("取消", (d, w) -> {
+                    rebootPromptOn = false;
+                    say("[i] 已取消重启 —— 需要时点【重启】或长按电源键");
+                })
+                .setPositiveButton("确认重启", (d, w) -> {
+                    say("[i] 已确认重启 —— 5 秒倒计时后执行");
+                    fireRebootDelayed(5);
+                })
+                .setOnCancelListener(d -> {
+                    rebootPromptOn = false;
+                    say("[i] 已取消重启");
+                })
+                .show();
+        } catch (Throwable t) {
+            rebootPromptOn = false;
+            say("[!] 弹确认框失败（不自动重启）: " + t);
+        }
+    }
+
+    /* v9.12: 确认后的 5 秒倒计时 → doReboot（每秒报一次，日志可查） */
+    void fireRebootDelayed(final int sec) {
+        if (sec <= 0) {
+            new Thread(() -> {
+                try { doReboot(); }
+                catch (Throwable t) { say("[E-REBOOT] 重启失败: " + t); }
+                finally { rebootPromptOn = false; }
+            }, "reboot").start();
+            return;
+        }
+        say("[i] " + sec + " 秒后重启 ...");
+        h.postDelayed(() -> fireRebootDelayed(sec - 1), 1000);
     }
 
     /* v9.0: 统一失败出口 —— 所有失败都走这里：
