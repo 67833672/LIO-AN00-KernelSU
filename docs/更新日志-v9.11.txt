@@ -23,12 +23,28 @@ LY提权 v9.11（com.lio.oneroot, versionCode 38, versionName 9.11）  2026-12-2
 - 新增 extFilesPath()：onCreate 时缓存「外部 files 目录」路径，之后流程里不再实时调 getExternalFilesDir()
   （ensureExtPayload 只在缓存为空时回退调用一次）。
 - syncDiag(svc)：改成独立线程 fire-and-forget（经 Shizuku stdin 用 zdeploy 推 /sdcard/OneRoot/diag.log），不再卡 worker；
-  syncDiagLocal 改从内部 diag.log 拷。
+  并发守卫 diagSyncBusy（上一次没推完就跳过）。syncDiagLocal 改从内部 diag.log 拷。
 - autoSaveRunLog：放到独立线程（autosave）做，外部存储卡住也只卡它；saveToUserDir 先写内部 files/logs/ 垫底，
   再 ① Shizuku zdeploy 推 ② su cp ③ hu cp（不再由 APP 直写 /sdcard）。
 - 新增 startWatchdog()：任务在跑但 45 秒没有任何新日志 → 日志里提示
   "[!] 已经 N 秒没有新日志 —— 流程疑似卡住（可点【重启】）"（不打断、不自动重启）。
 
+[v9.11 返工记录]
+- 第 1 次构建（7,324,660 B）：d8 只喂了 src+src_aidl 的 class（lib/*.jar 只当编译 classpath 没进 dex）→
+  APK 里没有 rikka.shizuku.ShizukuProvider → 点开就崩（ClassNotFoundException）。修：d8 输入 = classes.jar +
+  api-classes.jar + prov-classes.jar + annotation.jar（dex 类数 65 → 162，对照 v9.10 的 159）。
+- 第 2 次构建（7,341,044 B，sha 5a5c1e40…）：补回 Shizuku 类，10:15 装上可正常打开。
+- 第 3 次构建（最终，7,341,044 B，sha 9d0b1daa…）：syncDiag 加并发守卫 diagSyncBusy。
+
+[10:16 那场（第 2 次构建）发生了什么 —— 日志没能保住]
+- 10:16:29 自动保存了「失败」日志（36,935 B）；10:17:04 手机硬重启（uptime 重算）→ 未落盘的文件全部清零：
+  /sdcard/OneRoot/oneroot-20261227-101629-失败.log、diag.log、/data/local/tmp/exp.log 大小对、内容全是 0x00。
+- 能确认的：exp.log 只有 3128 B（正常 15~17 KB）→ exploit 在 CFI 阶段入口（exploit chain complete 之后、
+  enter CFI stage 之前）就断了；loader_steps 没更新（没走到加载 ko）；随后 app 判失败 → 弹「需要重启手机」。
+- 失败的具体码/原因：内部 diag.log 有（每行 fsync 不丢），但没 root 读不出来，等下次有 root/或用户用 App 的
+  「保存日志」再取证。
+
 [验证]
-- 本地构建：7,324,660 B，sha256 82ed1e72f172a9ed740cd2fe2b36016cfbc91c0dabaad46b9020185456f1ee94
-- 已 adb install -r 装机（versionCode 38 / 9.11）；待真机再测。
+- 本地构建（最终）：7,341,044 B，sha256 9d0b1daa96761d24a51fdcd653a1e5c5a0a9c4b3ad72f4a2f228ad3e28cf1ad5
+- 已 adb install -r 装机（versionCode 38 / 9.11，10:22:20）；待真机再测。
+- 配套：docs/踩坑史-改动前必读.md（每次改代码前先读）。

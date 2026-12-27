@@ -803,6 +803,7 @@ public class MainActivity extends Activity {
         new java.util.concurrent.LinkedBlockingQueue<>(50000);
     final java.util.concurrent.atomic.AtomicBoolean diagWStarted = new java.util.concurrent.atomic.AtomicBoolean(false);
     volatile long lastSayAt = 0; /* v9.11: 看门狗：最近一次 say() 的时间戳 */
+    final java.util.concurrent.atomic.AtomicBoolean diagSyncBusy = new java.util.concurrent.atomic.AtomicBoolean(false);
     volatile boolean wdWarned = false;
 
     void startDiagWriter() {
@@ -1649,16 +1650,18 @@ public class MainActivity extends Activity {
     void syncDiag(IShizukuService svc) {
         try {
             if (svc == null) return;
+            /* v9.11: 上一次还没推完就跳过 —— 防两个线程同时写同一个 /sdcard/OneRoot/diag.log */
+            if (!diagSyncBusy.compareAndSet(false, true)) return;
             Thread t = new Thread(() -> {
                 try {
                     File df = new File(getFilesDir(), "diag.log");
-                    if (!df.exists()) return;
-                    zdeploy(svc, df, LOG_DIR + "/diag.log");
-                } catch (Throwable ignored) {}
+                    if (df.exists()) zdeploy(svc, df, LOG_DIR + "/diag.log");
+                } catch (Throwable ignored) {
+                } finally { diagSyncBusy.set(false); }
             }, "diag-sync");
             t.setDaemon(true);
             t.start();
-        } catch (Throwable ignored) {}
+        } catch (Throwable t2) { diagSyncBusy.set(false); }
     }
 
     /* v8.5: 用 root 域（su/hu）把 diag.log 同步到 /sdcard/OneRoot/diag.log */
