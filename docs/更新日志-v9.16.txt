@@ -1,0 +1,14 @@
+v9.16（versionCode 43）— 2026-12-27 12:07
+
+[改动]
+- 选择提权方案的按钮改成只写「方案一」「方案二」（去后缀）；planName() 同步返回「方案一」/「方案二」。
+- 新增「方案战绩」：每个方案的成功/失败次数，持久化 files/plan_stats.txt，主界面（一键检测/重启下面）显示一行
+  「方案战绩：方案一 X胜X负 · 方案二 X胜X负」；每发 real attempt 结束打一行 [统计]。
+- 记账条件：只有过了门禁、真的走到 doRootShizuku 的那发才算（statAttempted）；KSU 已在线跳过 / 门禁拦下 不算。
+
+[实测发现]
+- 12:11 场（方案一）提权成功（kernelsu 模块在、/data/adb/su 12:11 写入、自动拉起 KernelSU 管理器），但：
+  战绩没记上、成功日志没存、diag.log 停在 12:11:19.587。
+- debuggerd -b + SIGQUIT 线程 dump 实锤：diag-w 线程在 ContextImpl.getFilesDir() 的 access() 里死掉（trace: "Thread doesn't exist"），
+  ContextImpl 的锁 <0x0a27358a> 没放 → worker 线程卡在 savePlanStats → getFilesDir（"waiting to lock ... held by thread 5"）→
+  finally 记账/存日志走不下去。→ v9.17 修。

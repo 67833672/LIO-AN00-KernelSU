@@ -1,0 +1,12 @@
+v9.17（versionCode 44）— 2026-12-27 12:20
+
+[改动]
+- files dir 路径启动时缓存：filesDirCache / filesDirPath()（onCreate 里 `filesDirCache = getFilesDir().getAbsolutePath()`）。
+- 全代码 11 处 getFilesDir() 换 filesDirPath()（payload/attempt 标记/diag-w 写盘/autoSave tmp/日志兜底路径/
+  payload_ext/env 快照/syncDiag/syncDiagLocal/plan_stats 读/plan_stats 写）。
+- 原因：v9.16 12:11 场实锤 —— diag-w 线程死在 getFilesDir 的 access() 里把 ContextImpl 的锁带走 →
+  worker 的 savePlanStats → getFilesDir 永远等锁 → 战绩/成功日志都丢。（11 处里热路径全换掉，锁不再被用到）
+
+[实测]
+- v9.17-dbg 安装（vc44）；启动 app → 「方案战绩：方案一 0胜0负 · 方案二 0胜0负」显示正常。
+- 12:11 那发的成功没能记上（在 bug 修之前）。

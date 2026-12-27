@@ -2,6 +2,16 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.17（versionCode 44）— 2026-12-27
+
+- 修 v9.16 实测抓到的锁死：diag-w 线程死在 ContextImpl.getFilesDir() 的 access() 里把锁带走 → worker 卡在 savePlanStats→getFilesDir（线程 dump 实锤 waiting to lock held by thread 5 = diag-w）→ 战绩/成功日志丢。改：启动缓存 filesDirCache，11 处 getFilesDir() → filesDirPath()
+- 构建：8,369,200 B，sha256 `260aad58989e61de23b62284669bd12dcf2dd981b6d687d1173d07e5707cb058`（正式）/ `f0bc570c9eff6cb7280d7b3126cf57e45f39f0fe24bf2a56f10a0049be709920`（调试包，已装机）；dex 类数 169
+
+## v9.16（versionCode 43）— 2026-12-27
+
+- 方案选择按钮只留「方案一」「方案二」（去后缀）；新增「方案战绩」持久化统计（files/plan_stats.txt，界面显示一行；只统计真正开打的发；[统计] 日志）
+- 12:11 场实测方案一成功但战绩/成功日志丢了 → 线程 dump 定位到 getFilesDir 锁死（见 v9.17）
+- 构建：8,369,200 B，sha256 `1cbe230d46e32448c92e7cb1f68e3b7ecac566a6b68271bb6c1d6d9a74b1efa6`（正式）/ `1463f380d1eee53b299cd3182b201ca885548beff1be92f758feeaeb6d7832e1`（调试包）；dex 类数 169
 ## v9.15（versionCode 42）— 2026-12-27
 
 - 双方案：方案一 cve.so（自研 repro 2345984B）/ 方案二 cve2.so（华子同款 2427224B）都内置；点【一键提权】先弹界面内覆盖层「选择提权方案」→ 选完才跑；S2 的 LD_PRELOAD 按方案选 cve.so / cve2.so

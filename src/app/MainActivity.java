@@ -171,7 +171,7 @@ public class MainActivity extends Activity {
     /* v9.0: 本次开机是否已经开打过（记 boot_id）—— 同一次开机只允许跑一发，脏了自动重启换开机
        v9.4: 标记放 getFilesDir() 根目录（不放 payload/ 里 —— ensurePayload 的 delTree(pl) 会把标记连锅端） */
     static final String ATTEMPT_MARK = ".attempt_boot_id";
-    File attemptMarkFile() { return new File(getFilesDir(), ATTEMPT_MARK); }
+    File attemptMarkFile() { return new File(filesDirPath(), ATTEMPT_MARK); }
     boolean triedThisBoot() {
         return bootKey().equals(readTxt(attemptMarkFile()));
     }
@@ -181,7 +181,8 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
-        pl = new File(getFilesDir(), "payload");
+        filesDirCache = getFilesDir().getAbsolutePath(); /* v9.17: 启动即缓存（此时无并发、锁正常） */
+        pl = new File(filesDirPath(), "payload");
         cache = getCacheDir();
         uid = String.valueOf(getApplicationInfo().uid);
         extFilesPath(); /* v9.11: 启动即缓存外部目录路径（此时 FUSE 正常；exploit 后不再调 getExternalFilesDir） */
@@ -366,6 +367,15 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams row2lp = new LinearLayout.LayoutParams(-1, -2);
         row2lp.setMargins(0, 0, 0, dp(12));
         root.addView(row2, row2lp);
+
+        /* v9.16: 方案战绩（方案一 / 方案二 各自 成功-失败 次数） */
+        tvStats = new TextView(this);
+        tvStats.setTextSize(13f);
+        tvStats.setTextColor(0xFF8A8A8E);
+        tvStats.setPadding(dp(6), 0, dp(6), dp(10));
+        root.addView(tvStats);
+        loadPlanStats();
+        refreshPlanStatsUi();
 
         /* ---- v8.1 详细日志卡片：默认折叠；展开后固定 180dp（半格） ---- */
         LinearLayout logCard = new LinearLayout(this);
@@ -820,7 +830,7 @@ public class MainActivity extends Activity {
                        09:56 病灶：exploit 把 SELinux 切 permissive 之后，APP 访问 /storage/emulated/0（FUSE）
                        会卡死：diag-w 写盘线程消失、worker 调 getExternalFilesDir() 也挂住（永远停在验证 root）。
                        内部目录 ext4 直连、不走 FUSE，不受影响。 */
-                    java.io.File idir = getFilesDir();
+                    java.io.File idir = new java.io.File(filesDirPath());
                     java.io.File dfile = new java.io.File(idir, "diag.log");
                     /* v9.3: diag.log 超 8MB 轮转成 diag.log.old（防空间被日志吃光） */
                     if (dfile.length() > DIAG_FILE_MAX) {
@@ -853,6 +863,19 @@ public class MainActivity extends Activity {
 
     /* v9.11: 缓存「外部 files 目录」路径 —— exploit 之后 getExternalFilesDir() 会卡死（FUSE），
        进流程前先拿一次存成字符串，之后一律用缓存，不再实时调它 */
+    /* v9.17: getFilesDir() 带锁（ContextImpl.mSync）—— 12:11 场 diag-w 线程死在 getFilesDir 的 access() 里、把锁带走，
+       之后 worker 的 savePlanStats → getFilesDir 永远等锁 → 战绩 / 成功日志 全丢。
+       改成启动时缓存路径，热路径一律 filesDirPath()，不再调 getFilesDir()。 */
+    volatile String filesDirCache = null;
+    String filesDirPath() {
+        String p = filesDirCache;
+        if (p == null) {
+            try { p = getFilesDir().getAbsolutePath(); } catch (Throwable t) { p = "/data/user/0/" + getPackageName() + "/files"; }
+            filesDirCache = p;
+        }
+        return p;
+    }
+
     volatile String extFilesCache = null;
     String extFilesPath() {
         String s = extFilesCache;
@@ -870,7 +893,7 @@ public class MainActivity extends Activity {
        ① Shizuku shell 经 stdin 推（zdeploy，不读 app 内部路径）② su cp ③ hu cp
        成功返回 /sdcard/OneRoot/<name>；全失败返回 null（此时内部目录那份还在） */
     String saveToUserDir(String name, String content) {
-        String tmpPath = getFilesDir().getAbsolutePath() + "/logs/" + name;
+        String tmpPath = filesDirPath() + "/logs/" + name;
         File tmp = new File(tmpPath);
         try {
             tmp.getParentFile().mkdirs();
@@ -916,7 +939,7 @@ public class MainActivity extends Activity {
                 synchronized (diagAll) { content = diagAll.toString(); }
                 String loc = saveToUserDir(name, content);
                 if (loc == null) {
-                    loc = getFilesDir().getAbsolutePath() + "/logs/" + name + "（/sdcard/OneRoot 写不进，落 APP 内部目录）";
+                    loc = filesDirPath() + "/logs/" + name + "（/sdcard/OneRoot 写不进，落 APP 内部目录）";
                 }
                 say("[日志] 已自动保存本次日志 → " + loc);
             } catch (Throwable t2) {
@@ -1112,7 +1135,7 @@ public class MainActivity extends Activity {
         /* v5.5.3: 外部 payload 副本（shell 域可读 = 部署 cp 源，绕开 binder 管道卡死） */
         String ep = extFilesPath();
         if (ep == null) { try { ep = getExternalFilesDir(null).getAbsolutePath(); } catch (Throwable ignored) {} }
-        File plex = ep == null ? new File(getFilesDir(), "payload_ext") : new File(ep, "payload");
+        File plex = ep == null ? new File(filesDirPath(), "payload_ext") : new File(ep, "payload");
         File extReady = new File(plex, ".ready");
         File extCve = new File(plex, "cve.so");
         File extVer = new File(plex, ".ver");
@@ -1174,7 +1197,7 @@ public class MainActivity extends Activity {
             android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             say("[env] app=" + getPackageName() + " v" + pi.versionName + " (" + pi.versionCode + ")"
                 + " | pid=" + android.os.Process.myPid() + " | uid=" + android.os.Process.myUid()
-                + " | files=" + getFilesDir());
+                + " | files=" + filesDirPath());
         } catch (Throwable t) { say("[env] 包信息读取失败: " + t); }
         say("[env] 机型=" + android.os.Build.MODEL + " | 品牌=" + android.os.Build.BRAND
             + " | 设备=" + android.os.Build.DEVICE + " | 系统=" + android.os.Build.DISPLAY
@@ -1664,7 +1687,7 @@ public class MainActivity extends Activity {
             if (!diagSyncBusy.compareAndSet(false, true)) return;
             Thread t = new Thread(() -> {
                 try {
-                    File df = new File(getFilesDir(), "diag.log");
+                    File df = new File(filesDirPath(), "diag.log");
                     if (df.exists()) zdeploy(svc, df, LOG_DIR + "/diag.log");
                 } catch (Throwable ignored) {
                 } finally { diagSyncBusy.set(false); }
@@ -1677,7 +1700,7 @@ public class MainActivity extends Activity {
     /* v8.5: 用 root 域（su/hu）把 diag.log 同步到 /sdcard/OneRoot/diag.log */
     void syncDiagLocal() {
         try {
-            String d = new File(getFilesDir(), "diag.log").getAbsolutePath();
+            String d = filesDirPath() + "/diag.log";
             String su = suBin();
             if (su != null) {
                 sh2(10000, su, "-c", "mkdir -p " + LOG_DIR + "; cp '" + d + "' " + LOG_DIR + "/diag.log");
@@ -1870,6 +1893,7 @@ public class MainActivity extends Activity {
     void doRoot() throws Exception {
         if (!lyjGuard()) return;   /* lyj */
         runResult = 0;
+        statAttempted = false;
         setSteps(ROOT_STEPS, ROOT_STEP_TIME);
         boolean threw = false;
         try {
@@ -1880,6 +1904,14 @@ public class MainActivity extends Activity {
         } finally {
             if (runResult == 0 && threw) runResult = 2;
             if (runResult != 0) {
+                /* v9.16: 战绩记账 —— 只有过了门禁真的开打（doRootShizuku）的才算；KSU 已在线跳过 / 门禁拦下 不算 */
+                if (statAttempted) {
+                    int pi = (planChoice == 2) ? 2 : 1;
+                    if (runResult == 1) planOk[pi]++; else planFail[pi]++;
+                    savePlanStats();
+                    say("[统计] " + planName() + (runResult == 1 ? " 成功" : " 失败") + " → " + planStatsLine());
+                    h.post(() -> refreshPlanStatsUi());
+                }
                 autoSaveRunLog(runResult == 1);
                 refreshStat();
             }
@@ -1989,6 +2021,7 @@ public class MainActivity extends Activity {
 
         /* 标记：本次开机已开打（同一次开机再来 → E-NOT-CLEAN 自动重启） */
         markTriedThisBoot();
+        statAttempted = true;   /* v9.16: 真的开打了 → 记战绩 */
 
         say("[3/4] 走 Shizuku 通道（shell 域 exploit）...");
         doRootShizuku(svc);
@@ -2096,9 +2129,50 @@ public class MainActivity extends Activity {
 
     /* v9.15: 提权方案选择 —— 点【一键提权】先弹覆盖层：方案一（自研 repro cve.so）/ 方案二（华子同款 cve2.so） */
     int planChoice = 1;
+    boolean statAttempted = false;   /* v9.16: 本次真的开打了（过了门禁、要跑 exploit）才记战绩 */
+    int[] planOk = new int[3];       /* 下标 1/2 = 方案一/方案二 */
+    int[] planFail = new int[3];
+    TextView tvStats;
 
     String planName() {
-        return planChoice == 2 ? "方案二（华子 cve.so）" : "方案一（自研 repro cve.so）";
+        return planChoice == 2 ? "方案二" : "方案一";
+    }
+
+    /* v9.16: 方案战绩持久化（files/plan_stats.txt，行格式: "1 ok 3" / "1 fail 1"） */
+    void loadPlanStats() {
+        try {
+            File f = new File(filesDirPath(), "plan_stats.txt");
+            if (!f.exists()) return;
+            for (String ln : readTxt(f).split("\n")) {
+                String[] p = ln.trim().split(" ");
+                if (p.length < 3) continue;
+                int idx = p[0].equals("2") ? 2 : (p[0].equals("1") ? 1 : 0);
+                if (idx == 0) continue;
+                try {
+                    if (p[1].equals("ok")) planOk[idx] = Integer.parseInt(p[2]);
+                    else if (p[1].equals("fail")) planFail[idx] = Integer.parseInt(p[2]);
+                } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    void savePlanStats() {
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 1; i <= 2; i++) {
+                sb.append(i).append(" ok ").append(planOk[i]).append("\n");
+                sb.append(i).append(" fail ").append(planFail[i]).append("\n");
+            }
+            writeTxt(new File(filesDirPath(), "plan_stats.txt"), sb.toString());
+        } catch (Throwable ignored) {}
+    }
+
+    String planStatsLine() {
+        return "方案一 " + planOk[1] + "胜" + planFail[1] + "负 · 方案二 " + planOk[2] + "胜" + planFail[2] + "负";
+    }
+
+    void refreshPlanStatsUi() {
+        if (tvStats != null) tvStats.setText("方案战绩：" + planStatsLine());
     }
 
     void askPlan() {
@@ -2129,7 +2203,7 @@ public class MainActivity extends Activity {
             card.addView(tvM);
 
             android.widget.TextView op1 = new android.widget.TextView(this);
-            op1.setText("方案一 · 自研 repro");
+            op1.setText("方案一");
             op1.setTextSize(17f); op1.setTextColor(0xFF3482FF);
             op1.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             op1.setPadding(dp(4), dp(12), dp(4), dp(12));
@@ -2143,7 +2217,7 @@ public class MainActivity extends Activity {
             card.addView(op1);
 
             android.widget.TextView op2 = new android.widget.TextView(this);
-            op2.setText("方案二 · 华子 cve.so");
+            op2.setText("方案二");
             op2.setTextSize(17f); op2.setTextColor(0xFF3482FF);
             op2.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             op2.setPadding(dp(4), dp(12), dp(4), dp(12));
