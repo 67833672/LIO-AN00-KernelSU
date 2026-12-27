@@ -2,6 +2,12 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.6（versionCode 33）— 2026-12-27
+
+- 开机冷却 60s → 40s；失败自动重启弹窗倒计时 5s → 10s
+- 修：exploit completed 后 hu relay 就绪等待 —— hu -c id 改轮询（每 800ms，最多 16s），修 08:38 那场 E-ROOT-VERIFY 误判
+- 本地未发布构建：7,336,948 B，sha256 `d316b23ff45f2a7f0c20bd7d67eb1f9aacea7b8369320b9304cf9486b8cec7ff`
+
 ## v9.5（versionCode 32）— 2026-12-26
 
 - 清残留：`ensurePayload()` 里删掉老版本留在 `payload/` 的 `.attempt_boot_id`；`refreshStat()` 的 `sh2` 改走 `sh2Raw`（不再刷 `[cmd:sh2]` 日志噪音）

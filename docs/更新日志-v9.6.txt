@@ -1,0 +1,21 @@
+LY提权 v9.6（com.lio.oneroot, versionCode 33, versionName 9.6）  2026-12-27
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[改时间]
+1) 开机冷却 60 秒 → 40 秒（doRootInner：「等待开机满 40 秒（冷却）」「冷却中：开机 Xs / 40s」）
+2) 失败自动重启弹窗倒计时 5 秒 → 10 秒（正文「10 秒后自动重启」），给时间保存东西
+
+[修 bug：hu relay 就绪等待]
+- 08:38 那场失败根因：exploit 已成功（exp.log 里 "exploit completed"、root=1、hvc3 permissive live），
+  但 app 在 exploit completed 后 +0.7s 就查 `hu -c id` → hu relay 还没挂上（12-26 成功日志都是 5~7s 后才就绪）→ 空 → 误判 E-ROOT-VERIFY
+- 修法：hu -c id 改轮询，每 800ms 一次、最多 20 次（16s），拿到 uid=0 才算；等到了会打「hu relay 就绪（等了 Xms）」
+
+[日志诊断（12-27 早）]
+- 08:34 E-NOT-CLEAN：同一次开机 hu 残留（hu=true），正常门禁 → 自动重启
+- 08:37 E-S2-CFI：cfi misc_fops mismatch errno=25（probe SET_NAME=-1/25）—— CFI 写原语偶发没生效（12-26 09:17 同款），重启换干净开机再试
+
+[版本]
+- versionCode 32 → 33，versionName 9.5 → 9.6；签名不变（CN=oneroot，0dd73c9a…）
+- 本地构建（未发布）：7,336,948 B，sha256 d316b23ff45f2a7f0c20bd7d67eb1f9aacea7b8369320b9304cf9486b8cec7ff

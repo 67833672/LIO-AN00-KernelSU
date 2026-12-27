@@ -1511,11 +1511,22 @@ public class MainActivity extends Activity {
             return;
         }
 
+        /* v9.6: exploit completed 之后 hu relay 还要几秒才就绪（12-26 成功日志都是 5~7s 后才 hu -c id 成功；
+           08:38 那场在 +0.7s 就查 → 空 → 误判 E-ROOT-VERIFY）→ 改成每 800ms 轮询，最多等 16s */
         boolean rooted = false;
-        String idOut = zsh2(svc, WD + "/hu -c id");
-        if (idOut != null && idOut.contains("uid=0")) {
+        String idOut = null;
+        for (int i = 0; i < 20; i++) {
+            idOut = zsh2(svc, WD + "/hu -c id");
+            if (idOut != null && idOut.contains("uid=0")) {
+                rooted = true;
+                if (i > 0) say("[i] hu relay 就绪（等了 " + (i * 800) + "ms）");
+                break;
+            }
+            if (i == 0) say("[i] hu relay 还没就绪 —— 每 800ms 重试（exploit completed 后 relay 要几秒才挂上）…");
+            Thread.sleep(800);
+        }
+        if (rooted) {
             say("[OK] root 通道 = hu relay（exploit 命中）");
-            rooted = true;
             step(3, ST_DONE, "hu relay 拿到 uid=0");
         }
         if (!rooted) {
@@ -1845,12 +1856,13 @@ public class MainActivity extends Activity {
             return;
         }
 
-        /* 开机冷却：距开机不到 60s → 等满再开打（首发命中率最高） */
-        if (up < 60) {
-            say("[i] 开机才 " + up + "s —— 等满 60s 再开始 ...");
-            step(2, ST_RUNNING, "等待开机满 60 秒（冷却）...");
-            while (uptimeSec() < 60) {
-                setProg(8, "冷却中：开机 " + uptimeSec() + "s / 60s");
+        /* 开机冷却：距开机不到 40s → 等满再开打（首发命中率最高）
+           v9.6: 冷却阈值 60s → 40s */
+        if (up < 40) {
+            say("[i] 开机才 " + up + "s —— 等满 40s 再开始 ...");
+            step(2, ST_RUNNING, "等待开机满 40 秒（冷却）...");
+            while (uptimeSec() < 40) {
+                setProg(8, "冷却中：开机 " + uptimeSec() + "s / 40s");
                 Thread.sleep(1000);
             }
         }
@@ -1880,11 +1892,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    /* v8.10: 致命失败后自动重启 —— v9.2: 先弹窗提示（5 秒倒计时，可取消 / 立即重启）再重启 */
+    /* v8.10: 致命失败后自动重启 —— v9.2: 先弹窗提示（倒计时，可取消 / 立即重启）再重启
+       v9.6: 倒计时 5 秒 → 10 秒（留时间保存东西） */
     void autoRebootAfterFail(String why) {
         if (rebootPromptOn) { say("[i] 重启弹窗已在倒计时，不重复弹（" + why + "）"); return; }
         rebootPromptOn = true;
-        say("[i] " + why + " → 弹窗提示后自动重启（5 秒倒计时，可取消）");
+        say("[i] " + why + " → 弹窗提示后自动重启（10 秒倒计时，可取消）");
         final Runnable[] fire = new Runnable[1];
         fire[0] = () -> new Thread(() -> {
             try { doReboot(); } catch (Throwable t) { say("[E-REBOOT] 自动重启失败: " + t); }
@@ -1893,7 +1906,7 @@ public class MainActivity extends Activity {
             try {
                 new android.app.AlertDialog.Builder(this)
                     .setTitle("需要重启手机")
-                    .setMessage(why + "\n\n5 秒后自动重启。\n开机后重新激活 Shizuku，再点【一键提权】。")
+                    .setMessage(why + "\n\n10 秒后自动重启。\n开机后重新激活 Shizuku，再点【一键提权】。")
                     .setNegativeButton("取消", (d, w) -> {
                         h.removeCallbacks(fire[0]);
                         rebootPromptOn = false;
@@ -1914,7 +1927,7 @@ public class MainActivity extends Activity {
                 fire[0].run();
             }
         });
-        h.postDelayed(fire[0], 5000);
+        h.postDelayed(fire[0], 10000);
     }
 
     /* v9.0: 统一失败出口 —— 所有失败都走这里：
