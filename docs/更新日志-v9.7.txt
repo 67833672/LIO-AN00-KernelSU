@@ -1,0 +1,23 @@
+LY提权 v9.7（com.lio.oneroot, versionCode 34, versionName 9.7）  2026-12-27
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[修畸形：CFI 误判（08:50 那场就是被它杀了）]
+- 现场（oneroot-20261227-085035-失败.log）：
+  exp.log: 第一次 CFI stage → "cfi stage failed ... attempts=1" → 换 kernel page 重试
+  （"KernelSnitch mm_struct leak failed" → "prepare_kernel_page retry 1/72"）→ 第二次 enter CFI stage
+  → "cfi write ret=35" → "repair llseek ok=1" → "restore done" → ADB_VERIFY → rootsvc/hvc3 → "exploit completed attempt=1/8"
+  → exploit 实际成功（root=1、hvc3 permissive live）。
+  但 app 用 grep -c 'cfi stage failed' 判断 —— 早先那条失败行还在 → 误判 E-S2-CFI → 弹窗 + 自动重启，白扔一个 root。
+- 修法：只看「最后一次 CFI 事件」：
+  grep -E 'cfi stage failed|cfi write ret=' /data/local/tmp/exp.log | tail -1
+  最后是 cfi stage failed 才算真失败；是 cfi write ret= 就打「CFI 阶段最终成功」继续 → hu -c id 轮询 → KSU。
+  （08:37 那种真失败：两次 CFI 都败、最后 "cfi stage failed ... attempts=2" → 仍判 E-S2-CFI ✓）
+
+[前情]
+- v9.6：冷却 60s→40s；重启弹窗 5s→10s；hu -c id 改轮询（800ms×20）等 relay 就绪
+
+[版本]
+- versionCode 33 → 34，versionName 9.6 → 9.7；签名不变（CN=oneroot，0dd73c9a…）
+- 本地构建：7,341,044 B，sha256 2313f263b4002549149438dc883b0be27152e09666a8e236a8511105eb441152

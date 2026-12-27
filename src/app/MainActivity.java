@@ -1504,12 +1504,20 @@ public class MainActivity extends Activity {
         zsh2(svc, "mkdir -p " + LOG_DIR + "; cp " + EXP_LOG + " " + LOG_DIR + "/exp.log 2>/dev/null");
 
         /* v8.8: exploit 的 CFI 阶段失败（misc_fops 没写进去）→ 内核状态半坏，绝不继续 KSU 激活。
-           注：v8.7 曾把 "hu deploy ok=0" 当失败 —— 那是误判（ok=0 是成功，hu 之后照样 uid=0），该检查已删除。 */
-        String cfiBad = zsh2(svc, "grep -c 'cfi stage failed' " + EXP_LOG + " 2>/dev/null");
-        if (cfiBad != null && cfiBad.trim().startsWith("1")) {
+           注：v8.7 曾把 "hu deploy ok=0" 当失败 —— 那是误判（ok=0 是成功，hu 之后照样 uid=0），该检查已删除。
+           v9.7: exploit 内部 CFI 失败会自己换 kernel page 重试（attempts=1 的 "cfi stage failed" 之后会有
+                 "prepare_kernel_page retry" → 再来一次 "enter CFI stage" → "cfi write ret=35" → 成功）。
+                 旧写法 grep -c 'cfi stage failed' 会两边都数到 → 把已经重试成功的场次误判成 E-S2-CFI（08:50 那场）。
+                 改成只看「最后一次 CFI 事件」：grep -E 'cfi stage failed|cfi write ret=' | tail -1
+                 是 cfi stage failed 才算真失败。 */
+        String lastCfi = zsh2(svc, "grep -E 'cfi stage failed|cfi write ret=' " + EXP_LOG + " 2>/dev/null | tail -1");
+        boolean cfiLastFail = lastCfi != null && lastCfi.contains("cfi stage failed");
+        if (cfiLastFail) {
             fail(svc, 3, "E-S2-CFI", "exploit 的 CFI 阶段失败（cfi stage failed，misc_fops 没写进去）—— 不要继续，直接重启手机后再试。", "exploit CFI 失败：重启手机后再试", true);
             return;
         }
+        if (lastCfi != null && lastCfi.contains("cfi write ret="))
+            say("[i] CFI 阶段最终成功（日志里如有早期 cfi stage failed 是 exploit 自己重试前的）");
 
         /* v9.6: exploit completed 之后 hu relay 还要几秒才就绪（12-26 成功日志都是 5~7s 后才 hu -c id 成功；
            08:38 那场在 +0.7s 就查 → 空 → 误判 E-ROOT-VERIFY）→ 改成每 800ms 轮询，最多等 16s */

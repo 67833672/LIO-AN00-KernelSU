@@ -2,6 +2,11 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.7（versionCode 34）— 2026-12-27
+
+- 修 CFI 误判：exploit 内部重试后 CFI 成功（cfi write ret=35）但日志里有早期 cfi stage failed → 旧 grep -c 误杀。改看最后一次 CFI 事件（grep -E 'cfi stage failed|cfi write ret=' | tail -1）
+- 本地构建：7,341,044 B，sha256 `2313f263b4002549149438dc883b0be27152e09666a8e236a8511105eb441152`
+
 ## v9.6（versionCode 33）— 2026-12-27
 
 - 开机冷却 60s → 40s；失败自动重启弹窗倒计时 5s → 10s
