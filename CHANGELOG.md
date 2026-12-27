@@ -6,7 +6,7 @@
 
 - 09:56 卡在「验证 root」复盘：exploit 成功（18.27s）+ hu relay uid=0（step4 完成）后，`syncDiag()` 里 `getExternalFilesDir(null)` 走 FUSE 不返回 → worker 永久阻塞（界面 75%）；同时 diag-w 写盘线程没了（diag.log 停在 09:57:04.256）。与 09:07 同源：hvc3 permissive 之后 APP 访问外部存储卡死。修：diag.log 改写到 APP 内部存储；`extFilesPath()` 启动缓存，流程不再实时调 getExternalFilesDir；`syncDiag` 改独立线程 fire-and-forget（zdeploy 推）；`autoSaveRunLog` 放独立线程；`saveToUserDir` 不再由 APP 直写 /sdcard；加 45s 无日志看门狗提示；写线程没了会自动重启（队列>500）
 - 本地构建（最终）：7,341,044 B，sha256 `9d0b1daa96761d24a51fdcd653a1e5c5a0a9c4b3ad72f4a2f228ad3e28cf1ad5`；返工 2 次：① 首建 d8 漏打 lib/*.jar 里的 rikka.shizuku 类 → 启动 ClassNotFoundException 闪退（补：d8 输入 = classes.jar + api-classes.jar + prov-classes.jar + annotation.jar，dex 类数 65→162）② syncDiag 加并发守卫 diagSyncBusy
-- 10:16 场（第 2 次构建）：exp.log 仅 3128B（正常 15~17KB）→ exploit 在 CFI 入口断了 → 判失败 → 弹窗自动重启；10:17 硬重启把 /sdcard、/data/local/tmp 未落盘日志清零（大小对、内容全 0x00），失败码没能保住
+- 10:16 / 10:26 两场均为 E-S2-CFI（已从内部 diag.log 读出，debuggable 调试包 + run-as）：cfi probe SET_NAME=-1/25 (ENOTTY)、dirty=0、cfi restore failed: misc_fops left patched → exploit failed after 1 attempt rc=255 —— 与 12-26 22:37 同款（exploit 自身概率性失败，非 ashmem 残留）。10:16 弹窗后被点了【取消】（10:16:30.781 已取消自动重启）→ 10:17:04 长按硬重启（日志清零）；10:26 弹窗 10s → 10:27:07.186 自动重启（通道 = Shizuku shell → reboot）→ 10:27:23 开机 ✓
 - 新增 `docs/踩坑史-改动前必读.md`（历次坑汇总，改动前先读）
 
 ## v9.10（versionCode 37）— 2026-12-27

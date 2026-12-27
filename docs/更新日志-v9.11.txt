@@ -36,13 +36,19 @@ LY提权 v9.11（com.lio.oneroot, versionCode 38, versionName 9.11）  2026-12-2
 - 第 2 次构建（7,341,044 B，sha 5a5c1e40…）：补回 Shizuku 类，10:15 装上可正常打开。
 - 第 3 次构建（最终，7,341,044 B，sha 9d0b1daa…）：syncDiag 加并发守卫 diagSyncBusy。
 
-[10:16 那场（第 2 次构建）发生了什么 —— 日志没能保住]
-- 10:16:29 自动保存了「失败」日志（36,935 B）；10:17:04 手机硬重启（uptime 重算）→ 未落盘的文件全部清零：
-  /sdcard/OneRoot/oneroot-20261227-101629-失败.log、diag.log、/data/local/tmp/exp.log 大小对、内容全是 0x00。
-- 能确认的：exp.log 只有 3128 B（正常 15~17 KB）→ exploit 在 CFI 阶段入口（exploit chain complete 之后、
-  enter CFI stage 之前）就断了；loader_steps 没更新（没走到加载 ko）；随后 app 判失败 → 弹「需要重启手机」。
-- 失败的具体码/原因：内部 diag.log 有（每行 fsync 不丢），但没 root 读不出来，等下次有 root/或用户用 App 的
-  「保存日志」再取证。
+[10:16 / 10:26 两场 E-S2-CFI（已从内部 diag.log 确认）]
+- 10:16:10 跑（第 2 次构建）→ 10:16:28.469 cfi probe SET_NAME=-1/25（errno 25 ENOTTY）→ misc_fops mismatch
+  → cfi stage failed step=4 errno=25 dirty=0 → cfi restore failed: misc_fops left patched; no retry this boot
+  → exploit failed after 1 attempt(s) rc=255 → 10:16:29.187 E-S2-CFI → 弹窗「10 秒后自动重启」
+  → 10:16:30.781 用户点了【取消】（日志：已取消自动重启）→ 10:17:04 长按关机键硬重启
+  → /sdcard 未落盘文件清零（大小对内容全 0x00）。
+- 10:26:29 跑（最终版）→ 10:26:56.998 同样 cfi probe SET_NAME=-1/25 → 10:26:57.173 E-S2-CFI → 弹窗
+  → 10:27:07.186 倒计时到：===== 一键重启 ===== / [i] 通道 = Shizuku shell → reboot → 10:27:23 开机（重启成功）。
+- 判定：这是已知的 exploit 自身概率性失败（与 12-26 22:37 同款：路径是当前 boot_id、open errno=0、probe -1/25、
+  dirty=0、restore failed；不是 09:17 那种 ashmem 残留误选节点）。app 行为正确（E-S2-CFI → 弹窗 → 自动重启，
+  通道 = Shizuku shell，和 08:45 成功那次一致）。
+- 10:28 为读内部 diag.log 装了 debuggable 调试包（代码同最终版，仅 manifest 加 android:debuggable="true"）；
+  `adb shell run-as com.lio.oneroot cat files/diag.log` 可读。
 
 [验证]
 - 本地构建（最终）：7,341,044 B，sha256 9d0b1daa96761d24a51fdcd653a1e5c5a0a9c4b3ad72f4a2f228ad3e28cf1ad5
