@@ -24,7 +24,7 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 
 ### apk/
 
-- `LY提权-v9.18.apk` — 手机端提权 APP（包名 `com.lio.oneroot`，versionCode 45）。顶部是设备/系统卡片，【一键提权】先弹「选择提权方案」选方案一（自研 repro）/ 方案二（华子版）→ 6 步进度（每步标了默认耗时），【一键检测】查设备 / Root / 框架 / 环境；每次提权结束自动存日志到 `/sdcard/OneRoot/`，右上角可另存；内置的 payload 和本仓库 `payload/` 是同一套，不依赖电脑；签名证书 SHA-256 `0dd73c9a…`，可直接覆盖 v8.7 起的所有版本。
+- `LY提权-v9.19.apk` — 手机端提权 APP（包名 `com.lio.oneroot`，versionCode 46）。顶部是设备/系统卡片，【一键提权】先弹「选择提权方案」选方案一（自研 repro）/ 方案二（华子版）→ 6 步进度（每步标了默认耗时），【一键检测】查设备 / Root / 框架 / 环境；每次提权结束自动存日志到 `/sdcard/OneRoot/`，右上角可另存；内置的 payload 和本仓库 `payload/` 是同一套，不依赖电脑；签名证书 SHA-256 `0dd73c9a…`，可直接覆盖 v8.7 起的所有版本。
 
 - `KernelSU-manager.apk` — KernelSU 管理器 v3.3.2（UAPI 7）。提权完打开它，应显示「工作中 [越狱模式]」；su 授权、模块开关也在这里。
 
@@ -47,14 +47,14 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 
 ### src/app/
 
-- `MainActivity.java` — LY提权 v9.18 的全部源码（单 Activity；除 Shizuku 接口外只用 Android 自带 API）。
+- `MainActivity.java` — LY提权 v9.19 的全部源码（单 Activity；除 Shizuku 接口外只用 Android 自带 API）。
 - `AndroidManifest.xml` — 清单。
 - `build.sh` — 原云主机用的构建脚本（aapt2 → javac → d8 → zipalign → apksigner），里面的 ROOT/SDK 路径是写死的，换机器要自己改；仓库不包含签名密钥和 Shizuku 依赖 jar。
 
 ### docs/
 
 - `使用说明.txt` — 文本版使用说明。
-- `更新日志-v9.8.txt` ~ `更新日志-v9.18.txt` — v9.8 到 v9.18 各版改动记录（最新 v9.18：删掉测试用统计；v9.17：getFilesDir 锁死修复；v9.16：方案按钮去后缀；v9.15：双方案选择；v9.12：失败后改弹确认框）。
+- `更新日志-v9.8.txt` ~ `更新日志-v9.19.txt` — v9.8 到 v9.19 各版改动记录（最新 v9.19：方案弹框去掉说明文字，只留 方案一 / 方案二 / 取消；v9.18：删掉测试用统计；v9.17：getFilesDir 锁死修复；v9.16：方案按钮去后缀；v9.15：双方案选择；v9.12：失败后改弹确认框）。
 - `更新日志-v9.7.txt` — v9.7 的改动记录（CFI 误判修复：只看最后一次 CFI 事件）
 - `更新日志-v9.6.txt` — v9.6 的改动记录（冷却 40s / 重启弹窗 10s / hu relay 轮询等待）
 - `更新日志-v9.5.txt` — v9.5 的改动记录（清两处小残留 + 冲突检查）
@@ -73,7 +73,7 @@ KernelSU 管理器会显示「工作中 [越狱模式]」。
 
 ## 使用方法（手机端）
 
-1. 装 `apk/LY提权-v9.18.apk`。华为提示未备案 / 风险时：继续安装 → 输华为帐号密码。
+1. 装 `apk/LY提权-v9.19.apk`。华为提示未备案 / 风险时：继续安装 → 输华为帐号密码。
 2. 打开「LY提权」，点【一键提权】→ 先弹「选择提权方案」选方案一（自研 repro）/ 方案二（华子 cve.so）→ 等 6 步跑完：环境校验 → 准备 payload → 部署到 shell 域 → exploit 提权 → 加载 kernelsu.ko → 安装 su / ksud 并验证。exploit 这一般要 20–70 秒。**v9.0 起只走 Shizuku 一条通道**（同 adb shell 的 shell 域），Shizuku 要先激活。提权过程中保持 APP 在前台；**同一次开机只允许跑一发**——试过/失败后再点会报 `E-NOT-CLEAN` 自动重启换开机，开机后重新激活 Shizuku 再点。
 3. 装 `apk/KernelSU-manager.apk`，打开后应显示「工作中 [越狱模式]」。
 4. 手机重启后 root 会掉，再点一次【一键提权】。

@@ -2136,11 +2136,6 @@ public class MainActivity extends Activity {
             tvT.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             card.addView(tvT);
 
-            android.widget.TextView tvM = new android.widget.TextView(this);
-            tvM.setText("方案一：自研 repro 版 cve.so（2345984B）\n方案二：华子提权同款 cve.so（2427224B）\n\n选一个开始提权：");
-            tvM.setTextSize(15f); tvM.setTextColor(0xFF333333);
-            tvM.setPadding(0, dp(10), 0, dp(8));
-            card.addView(tvM);
 
             android.widget.TextView op1 = new android.widget.TextView(this);
             op1.setText("方案一");
