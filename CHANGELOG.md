@@ -2,6 +2,24 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.15（versionCode 42）— 2026-12-27
+
+- 双方案：方案一 cve.so（自研 repro 2345984B）/ 方案二 cve2.so（华子同款 2427224B）都内置；点【一键提权】先弹界面内覆盖层「选择提权方案」→ 选完才跑；S2 的 LD_PRELOAD 按方案选 cve.so / cve2.so
+- PAYLOAD_FILES/SIZES 加 cve2.so、PAYLOAD_VER 8.8→8.9、预铺检查/cp 清单/部署校验（10 个文件）同步
+- 实测（adb 驱动 v9.15-dbg）：方案一 12:00:50 成功；方案二 12:03:46 成功；取消分支正常；KSU 已在线时跳过
+- 构建：8,369,200 B，sha256 `cc6a0adedb13b4c285eedd0cd2247746a3286103b2292828104f14b1f2f5b81b`（正式）/ `e4ff434e0a028190f6b5d244fc16d4d24ef3c86d6e611f7c21dd252ad85ac710`（调试包，已装机）；dex 类数 168
+- A/B：repro 2/6（33%）vs 华子 1/6（17%），无显著差别；单轮 25~33%，80% 只能多轮重启重试
+
+## v9.14（versionCode 41）— 2026-12-27
+
+- 失败确认重启弹框 +【重启】确认框 全弃系统 AlertDialog → 改主界面内覆盖层（普通 View 按钮，挂 android.R.id.content）+ onBackPressed 取消
+- 原因：系统 AlertDialog 本机触摸异常（v9.13 全屏也点不动）
+- 构建：7,345,140 B，sha256 `bd1741dfa7cd542fcd467d55ff685c3e9c08ab4ff7fae8082ede6ec0ba9b5610`（正式）/ `5c0cecdc3400c01c191f4cd7d72438cb2cac50132a15d54d1593efcc195bdbbf`（调试包）；dex 类数 165
+
+## v9.13（versionCode 40）— 2026-12-27
+
+- 失败悬浮框改全屏 AlertDialog（setLayout MATCH_PARENT）—— 实测：不再 onCancel 但按钮 onClick 无响应 → 弃用，v9.14 改覆盖层
+- dex 类数 165
 ## v9.12（versionCode 39）— 2026-12-27
 
 - 失败后不再自动重启：改「需要重启手机」悬浮框 →【重启】→「确认重启」→【确认重启】/【取消】→ 确认后 5 秒倒计时 → doReboot（通道不变 Shizuku shell → su）。不点确认不重启；弹窗异常只记日志；rebootPromptOn 全分支复位

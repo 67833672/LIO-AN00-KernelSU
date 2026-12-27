@@ -1,0 +1,29 @@
+v9.15（versionCode 42）— 2026-12-27 12:05
+
+[改动]
+- 内置两套 exploit 方案：
+  · 方案一：cve.so —— 自研 repro 版，2345984B，sha256 4e1fa97c…
+  · 方案二：cve2.so —— 华子提权同款（KM提权 / 华子 assets/ksu/cve.so 同文件），2427224B，sha256 d7c87375…
+- 点【一键提权】不再直接开跑：先弹界面内覆盖层「选择提权方案」
+  【方案一 · 自研 repro】/【方案二 · 华子 cve.so】/【取消】→ 选完才 runBg(doRoot)。
+- S2 的 LD_PRELOAD 按方案选：WD/cve.so（方案一）或 WD/cve2.so（方案二）；日志会打「已选 方案X」「S2 用 cveX.so」。
+- PAYLOAD_FILES / PAYLOAD_SIZES 加 cve2.so；PAYLOAD_VER 8.8 → 8.9（旧预铺自动重部署）；
+  预铺检查加 cve2.so；cp 清单加 cve2.so；部署校验现在 10 个文件。
+- CVE2_SIZE = 2427224L。
+
+[实测（adb 驱动，v9.15-dbg vc42，已装机）]
+- 11:59 重启 → Shizuku 重新激活 → 一键提权 → 弹「选择提权方案」→ 点【方案一 · 自研 repro】
+  → 日志「已选 方案一（自研 repro cve.so）」「S2 用 cve.so（方案一（自研 repro cve.so））」
+  → exploit 16.25s → cfi write ret=35 → KSU 提权完成（12:00:50，oneroot-20261227-120050-成功.log）。
+- 12:02 重启 → Shizuku 激活 → 一键提权 → 点【方案二 · 华子 cve.so】
+  → 日志「已选 方案二（华子 cve.so）」「S2 用 cve2.so（方案二（华子 cve.so））」
+  → exploit ~50s → KSU 成功（12:03:46，oneroot-20261227-120346-成功.log）。
+- 12:05 再点一键提权 → 方案框出现 → 点【取消】→ 覆盖层关闭 ✓
+- 再点 → 选方案一 → 检测到 KSU 已在线 → 「KSU 越狱模式在线（无需重新提权）」跳过 ✓
+- 部署校验 10 个文件通过。
+
+[前情：cve.so A/B 测试（12 轮，adb shell 同环境，每轮一次重启只打一发，奇 repro 偶华子）]
+- repro：6 轮 → 成功 2、CFI 失败 2、崩重启 2（33%）
+- 华子：6 轮 → 成功 1、CFI 失败 5（17%）
+- 结论：两者无显著差别（2/6 vs 1/6）；失败特征一样（cfi probe SET_NAME=-1/25 errno=25 → dirty=0 → restore failed → no retry this boot）。
+  单轮 25~33%，与 exploit 自述「单轮 30~50%」相符 → 要 80% 只能多轮「失败→重启→再试」（p≈0.3 时 4~5 轮约 76%~83%）。

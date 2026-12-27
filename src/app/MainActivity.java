@@ -47,14 +47,14 @@ public class MainActivity extends Activity {
 
     /* v7.0: payload 清单（assets → filesDir → Shizuku 部署共用）—— 只保留 KSU 所需 */
     static final String[] PAYLOAD_FILES = {
-        "cve.so", "hu",
+        "cve.so", "cve2.so", "hu",
         /* KernelSU 激活包（TAS kernelsu.ko 修正版 + loader + 用户态） */
         "ksu/kernelsu_tas_patched_v2.ko", "ksu/load_ko_lio_tas", "ksu/ksu_setup.sh",
         "ksu/bin/su_fdchan", "ksu/bin/ksud", "ksu/bin/ksud.real", "ksu/bin/busybox"
     };
     /* v8.8: 每个 payload 文件的期望字节数（与 PAYLOAD_FILES 一一对应）—— 部署后校验用 */
     static final long[] PAYLOAD_SIZES = {
-        2345984L, 16000L,
+        2345984L, 2427224L, 16000L,
         250912L, 1553880L, 1739L,
         706440L, 635600L, 5427408L, 1710600L
     };
@@ -112,9 +112,11 @@ public class MainActivity extends Activity {
     /* v8.0: 换回 repro 版 cve.so（2345984B，内嵌 exp64=2157200 —— 之前成功的那个；
        lion-port/build 的 2427224B 构建在 CFI 阶段必挂 probe ENOTTY） */
     static final long CVE_SIZE = 2345984L;
+    /* v9.15: 方案二 cve.so（华子提权同款，2427224B）*/
+    static final long CVE2_SIZE = 2427224L;
     /* v8.0: payload 版本号 —— APK 升级后强制重解压（payload 只含 KSU 所需：cve.so/hu/ksu/*）
        v8.8: 8.0 → 8.8 —— 升级后首跑自动 delTree 重解压，把旧版内部弹药/残留文件清干净 */
-    static final String PAYLOAD_VER = "8.8";
+    static final String PAYLOAD_VER = "8.9";
     /* 外部 payload 路径（shell 域可读；getExternalFilesDir 的物理路径） */
     static final String PLEX = "/storage/emulated/0/Android/data/com.lio.oneroot/files/payload";
     Handler h = new Handler(Looper.getMainLooper());
@@ -338,7 +340,7 @@ public class MainActivity extends Activity {
 
         /* ---- 主按钮【一键提权】（#3482FF 圆角 16dp） ---- */
         TextView b1 = mkBtn2("一 键 提 权", 0xFF3482FF, 0xFFFFFFFF);
-        b1.setOnClickListener(v -> runBg(this::doRoot));
+        b1.setOnClickListener(v -> askPlan()); /* v9.15: 先弹方案选择（方案一 repro / 方案二 华子） */
         LinearLayout.LayoutParams b1lp = new LinearLayout.LayoutParams(-1, dp(52));
         b1lp.setMargins(0, 0, 0, dp(10));
         root.addView(b1, b1lp);
@@ -1480,6 +1482,12 @@ public class MainActivity extends Activity {
         step(2, ST_RUNNING, "检查预铺 / 部署 payload ...");
         String probe = zsh2(svc, "wc -c < " + WD + "/cve.so 2>/dev/null | tr -d ' '");
         boolean pre = (probe != null && probe.trim().equals(String.valueOf(CVE_SIZE)));
+        /* v9.15: 方案二弹药 cve2.so 也要在 */
+        String probe2 = zsh2(svc, "wc -c < " + WD + "/cve2.so 2>/dev/null | tr -d ' '");
+        if (pre && (probe2 == null || !probe2.trim().equals(String.valueOf(CVE2_SIZE)))) {
+            say("[!] 预铺缺 方案二弹药 cve2.so（" + (probe2 == null ? "" : probe2.trim()) + "B）—— 重新部署");
+            pre = false;
+        }
         if (pre) {
             /* v5.9: 预铺的 .ver 必须与当前 APK 的 PAYLOAD_VER 一致，否则旧脚本（如 zygisk 强制 0 的 setup2.sh）会被继续使用 */
             String wdv = zsh2(svc, "cat " + WD + "/.ver 2>/dev/null");
@@ -1506,7 +1514,7 @@ public class MainActivity extends Activity {
             say("[S1/5] 部署 payload（shell 域本地 cp，不走管道）...");
             setProg(12, "部署 payload");
             zsh(60000, svc, "rm -rf " + WD + "; mkdir -p " + WD + "; " +
-                "cp " + PLEX + "/cve.so " + PLEX + "/hu " + PLEX + "/.ver " + WD + "/; " +
+                "cp " + PLEX + "/cve.so " + PLEX + "/cve2.so " + PLEX + "/hu " + PLEX + "/.ver " + WD + "/; " +
                 "cp -r " + PLEX + "/ksu " + WD + "/ksu");
             setProg(18, "部署完成，校验");
         }
@@ -1539,8 +1547,10 @@ public class MainActivity extends Activity {
                 for (String ln : diagS.split("\n")) if (ln.trim().length() > 0) say("[S2-diag] " + ln.trim());
             }
         } catch (Throwable ignored) {}
+        final String cveSo = (planChoice == 2) ? "cve2.so" : "cve.so"; /* v9.15: 方案一=cve.so(repro) / 方案二=cve2.so(华子) */
+        say("[i] S2 用 " + cveSo + "（" + planName() + "）");
         final String s2cmd = "ulimit -n 65536 2>/dev/null; rm -f " + EXP_LOG + "; cd " + WD + " && rm -f .cve_miscfops_poison exp.log && " +
-            TAG_ENV + " LD_PRELOAD=" + WD + "/cve.so EXP_LOG=1 TMPDIR=/data/local/tmp /system/bin/true 2>&1";
+            TAG_ENV + " LD_PRELOAD=" + WD + "/" + cveSo + " EXP_LOG=1 TMPDIR=/data/local/tmp /system/bin/true 2>&1";
         final AtomicBoolean s2done = new AtomicBoolean(false);
         final int[] s2rc = {0};
         new Thread(() -> {
@@ -1881,7 +1891,7 @@ public class MainActivity extends Activity {
        同一次开机只允许跑一发：试过 / 有残留 → 自动重启换开机。 */
     void doRootInner() throws Exception {
         say("===== 一键提权开始 " + FULL_FMT.format(new java.util.Date()) + " | 开机 " + uptimeSec() + "s =====");
-        say("[i] 方案 = KSU（越狱模式）· 单通道 = Shizuku shell 域");
+        say("[i] 方案 = KSU（越狱模式）· 单通道 = Shizuku shell 域"); say("[i] 提权方案 = " + planName());
         say("[i] Shizuku 检测: " + shizukuState()); /* v6.1: Shizuku 权限检测 */
 
         /* v8.1: 设备/系统白名单校验 —— 只认 LIO-AN00 + HarmonyOS 4.2.0.136，不是就拒绝执行 */
@@ -1937,7 +1947,7 @@ public class MainActivity extends Activity {
                 setProg(100, "KSU 已在线（未验证）");
                 return;
             }
-            fail(svc, 0, "E-NOT-CLEAN", "kernelsu 模块在、但 su 还不可用（半截状态）—— 换一次干净开机", "KSU 半截状态：自动重启后再来", true);
+            fail(svc, 0, "E-NOT-CLEAN", "kernelsu 模块在、但 su 还不可用（半截状态）—— 换一次干净开机", "KSU 半截状态：重启手机后再来", true);
             return;
         }
 
@@ -1947,7 +1957,7 @@ public class MainActivity extends Activity {
            exploit → rootsvc 阶段黑屏重启。 */
         if (tried || huAlive || loadHungThisBoot()) {
             fail(svc, 0, "E-NOT-CLEAN", "本次开机已经跑过或有残留（已试过=" + tried + " hu=" + huAlive
-                + " loadHung=" + loadHungThisBoot() + "）—— 换一次干净开机", "本次开机已试过/有残留：自动重启后再来", true);
+                + " loadHung=" + loadHungThisBoot() + "）—— 换一次干净开机", "本次开机已试过/有残留：重启手机后再来", true);
             return;
         }
 
@@ -1989,14 +1999,12 @@ public class MainActivity extends Activity {
     /* 【重启】按钮 → 确认框 → 独立线程 doReboot（不走 busy 闸：卡住时也要能按） */
     void confirmReboot() {
         try {
-            new android.app.AlertDialog.Builder(this)
-                .setTitle("重启手机？")
-                .setMessage("立即重启。重启后 KSU 会掉，需要重新激活 Shizuku。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("重启", (d, w) -> new Thread(() -> {
+            /* v9.14: 系统 AlertDialog 在这台机上按钮点不动 → 同换成界面内覆盖层 */
+            showOverlay("重启手机？", "立即重启。重启后 KSU 会掉，需要重新激活 Shizuku。",
+                "取消", null,
+                "重启", () -> new Thread(() -> {
                     try { doReboot(); } catch (Throwable t) { say("[E-REBOOT] " + t); }
-                }, "reboot").start())
-                .show();
+                }, "reboot").start());
         } catch (Throwable t) {
             say("[E-REBOOT] 弹确认框失败: " + t);
         }
@@ -2005,52 +2013,196 @@ public class MainActivity extends Activity {
     /* v8.10: 致命失败后提示重启 —— v9.2: 弹窗倒计时自动重启（5s）；v9.6: 5s → 10s
        v9.12: 不再自动重启 —— 失败只弹悬浮框，由用户确认：
               「需要重启手机」【重启】/【取消】 → 点【重启】再弹「确认重启」【确认重启】/【取消】
-              → 点【确认重启】后 5 秒倒计时 → 执行 doReboot */
+              → 点【确认重启】后 5 秒倒计时 → 执行 doReboot
+       v9.14: 不用系统 AlertDialog 了 —— 本机 HarmonyOS 4.2 上系统 dialog 的按钮点不动
+              （v9.12 小窗：任意点=onCancel；v9.13 全屏：点了没反应，10:47~10:57 实测）。
+              改成主界面内的覆盖层（普通 View，和「一键提权」按钮同一套触摸，实测能点）。 */
+    android.view.View overlayView = null;
+    Runnable overlayCancel = null;
+
+    void dismissOverlay() {
+        try {
+            if (overlayView != null) {
+                android.view.ViewParent p = overlayView.getParent();
+                if (p instanceof android.view.ViewGroup) ((android.view.ViewGroup) p).removeView(overlayView);
+            }
+        } catch (Throwable ignored) {}
+        overlayView = null;
+        overlayCancel = null;
+    }
+
+    /* v9.14: 界面内覆盖层弹框（标题 + 正文 + 下方两个文字按钮） */
+    void showOverlay(final String title, final String msg, final String negText, final Runnable onNeg,
+                     final String posText, final Runnable onPos) {
+        try {
+            dismissOverlay();
+            android.widget.FrameLayout fl = new android.widget.FrameLayout(this);
+            fl.setBackgroundColor(0xB4000000);
+            fl.setClickable(true); /* 吃掉空白处点击，防穿透 */
+            android.widget.LinearLayout card = new android.widget.LinearLayout(this);
+            card.setOrientation(android.widget.LinearLayout.VERTICAL);
+            android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+            gd.setColor(0xFFFFFFFF);
+            gd.setCornerRadius(dp(16));
+            card.setBackground(gd);
+            card.setPadding(dp(20), dp(20), dp(20), dp(14));
+
+            android.widget.TextView tvT = new android.widget.TextView(this);
+            tvT.setText(title); tvT.setTextSize(19f); tvT.setTextColor(0xFF000000);
+            tvT.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            card.addView(tvT);
+
+            android.widget.TextView tvM = new android.widget.TextView(this);
+            tvM.setText(msg); tvM.setTextSize(15f); tvM.setTextColor(0xFF333333);
+            tvM.setPadding(0, dp(10), 0, dp(12));
+            card.addView(tvM);
+
+            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+            row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.END);
+
+            android.widget.TextView btnNeg = new android.widget.TextView(this);
+            btnNeg.setText(negText); btnNeg.setTextSize(16f); btnNeg.setTextColor(0xFF3482FF);
+            btnNeg.setPadding(dp(14), dp(10), dp(14), dp(10));
+            btnNeg.setClickable(true);
+            btnNeg.setOnClickListener(v -> { try { dismissOverlay(); if (onNeg != null) onNeg.run(); } catch (Throwable ignored) {} });
+            row.addView(btnNeg);
+
+            android.widget.TextView btnPos = new android.widget.TextView(this);
+            btnPos.setText(posText); btnPos.setTextSize(16f); btnPos.setTextColor(0xFF3482FF);
+            btnPos.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            btnPos.setPadding(dp(14), dp(10), dp(14), dp(10));
+            btnPos.setClickable(true);
+            btnPos.setOnClickListener(v -> { try { dismissOverlay(); if (onPos != null) onPos.run(); } catch (Throwable ignored) {} });
+            row.addView(btnPos);
+            card.addView(row);
+
+            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.gravity = android.view.Gravity.CENTER;
+            lp.setMargins(dp(24), 0, dp(24), 0);
+            fl.addView(card, lp);
+
+            android.view.ViewGroup content = (android.view.ViewGroup) findViewById(android.R.id.content);
+            content.addView(fl, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+            overlayView = fl;
+            overlayCancel = onNeg;
+            say("[i] 覆盖层已显示：" + title);
+        } catch (Throwable t) {
+            say("[!] 显示覆盖层失败: " + t);
+        }
+    }
+
+    /* v9.15: 提权方案选择 —— 点【一键提权】先弹覆盖层：方案一（自研 repro cve.so）/ 方案二（华子同款 cve2.so） */
+    int planChoice = 1;
+
+    String planName() {
+        return planChoice == 2 ? "方案二（华子 cve.so）" : "方案一（自研 repro cve.so）";
+    }
+
+    void askPlan() {
+        if (busy.get()) { say("[!] 有任务在跑，等它结束"); return; }
+        try {
+            dismissOverlay();
+            android.widget.FrameLayout fl = new android.widget.FrameLayout(this);
+            fl.setBackgroundColor(0xB4000000);
+            fl.setClickable(true);
+            android.widget.LinearLayout card = new android.widget.LinearLayout(this);
+            card.setOrientation(android.widget.LinearLayout.VERTICAL);
+            android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+            gd.setColor(0xFFFFFFFF);
+            gd.setCornerRadius(dp(16));
+            card.setBackground(gd);
+            card.setPadding(dp(20), dp(20), dp(20), dp(14));
+
+            android.widget.TextView tvT = new android.widget.TextView(this);
+            tvT.setText("选择提权方案");
+            tvT.setTextSize(19f); tvT.setTextColor(0xFF000000);
+            tvT.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            card.addView(tvT);
+
+            android.widget.TextView tvM = new android.widget.TextView(this);
+            tvM.setText("方案一：自研 repro 版 cve.so（2345984B）\n方案二：华子提权同款 cve.so（2427224B）\n\n选一个开始提权：");
+            tvM.setTextSize(15f); tvM.setTextColor(0xFF333333);
+            tvM.setPadding(0, dp(10), 0, dp(8));
+            card.addView(tvM);
+
+            android.widget.TextView op1 = new android.widget.TextView(this);
+            op1.setText("方案一 · 自研 repro");
+            op1.setTextSize(17f); op1.setTextColor(0xFF3482FF);
+            op1.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            op1.setPadding(dp(4), dp(12), dp(4), dp(12));
+            op1.setClickable(true);
+            op1.setOnClickListener(v -> {
+                dismissOverlay();
+                planChoice = 1;
+                say("[i] 已选 " + planName());
+                runBg(this::doRoot);
+            });
+            card.addView(op1);
+
+            android.widget.TextView op2 = new android.widget.TextView(this);
+            op2.setText("方案二 · 华子 cve.so");
+            op2.setTextSize(17f); op2.setTextColor(0xFF3482FF);
+            op2.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            op2.setPadding(dp(4), dp(12), dp(4), dp(12));
+            op2.setClickable(true);
+            op2.setOnClickListener(v -> {
+                dismissOverlay();
+                planChoice = 2;
+                say("[i] 已选 " + planName());
+                runBg(this::doRoot);
+            });
+            card.addView(op2);
+
+            android.widget.TextView canc = new android.widget.TextView(this);
+            canc.setText("取消");
+            canc.setTextSize(16f); canc.setTextColor(0xFF888888);
+            canc.setPadding(dp(4), dp(12), dp(4), dp(6));
+            canc.setGravity(android.view.Gravity.END);
+            canc.setClickable(true);
+            canc.setOnClickListener(v -> dismissOverlay());
+            card.addView(canc);
+
+            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.gravity = android.view.Gravity.CENTER;
+            lp.setMargins(dp(24), 0, dp(24), 0);
+            fl.addView(card, lp);
+
+            android.view.ViewGroup content = (android.view.ViewGroup) findViewById(android.R.id.content);
+            content.addView(fl, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+            overlayView = fl;
+            overlayCancel = null;
+            say("[i] 覆盖层已显示：选择提权方案");
+        } catch (Throwable t) {
+            say("[!] 显示方案选择失败: " + t);
+        }
+    }
+
     void autoRebootAfterFail(final String why) {
         if (rebootPromptOn) { say("[i] 重启悬浮框已在（不重复弹）：" + why); return; }
         rebootPromptOn = true;
         say("[i] " + why + " → 弹悬浮框，等用户确认是否重启（不自动重启）");
-        h.post(() -> {
-            try {
-                new android.app.AlertDialog.Builder(this)
-                    .setTitle("需要重启手机")
-                    .setMessage(why + "\n\n提权失败，建议重启手机换一次干净开机。\n是否重启？")
-                    .setNegativeButton("取消", (d, w) -> {
-                        rebootPromptOn = false;
-                        say("[i] 已取消（不重启）—— 需要时点【重启】或长按电源键");
-                    })
-                    .setPositiveButton("重启", (d, w) -> askConfirmReboot(why))
-                    .setOnCancelListener(d -> {
-                        rebootPromptOn = false;
-                        say("[i] 已关闭重启悬浮框（不重启）");
-                    })
-                    .show();
-            } catch (Throwable t) {
-                rebootPromptOn = false;
-                say("[!] 弹悬浮框失败（不自动重启）: " + t);
-            }
-        });
+        h.post(() -> showOverlay("需要重启手机",
+            why + "\n\n提权失败，建议重启手机换一次干净开机。\n是否重启？",
+            "取消",
+            () -> { rebootPromptOn = false; say("[i] 已取消（不重启）—— 需要时点【重启】或长按电源键"); },
+            "重启",
+            () -> askConfirmReboot(why)));
     }
 
     /* v9.12: 第二次确认 ——【确认重启】/【取消】；确认后 5 秒倒计时再重启 */
     void askConfirmReboot(final String why) {
         try {
-            new android.app.AlertDialog.Builder(this)
-                .setTitle("确认重启")
-                .setMessage("确认重启手机吗？\n\n点【确认重启】后 5 秒倒计时，到时自动重启。\n开机后重新激活 Shizuku，再点【一键提权】。")
-                .setNegativeButton("取消", (d, w) -> {
-                    rebootPromptOn = false;
-                    say("[i] 已取消重启 —— 需要时点【重启】或长按电源键");
-                })
-                .setPositiveButton("确认重启", (d, w) -> {
-                    say("[i] 已确认重启 —— 5 秒倒计时后执行");
-                    fireRebootDelayed(5);
-                })
-                .setOnCancelListener(d -> {
-                    rebootPromptOn = false;
-                    say("[i] 已取消重启");
-                })
-                .show();
+            showOverlay("确认重启",
+                "确认重启手机吗？\n\n点【确认重启】后 5 秒倒计时，到时自动重启。\n开机后重新激活 Shizuku，再点【一键提权】。",
+                "取消",
+                () -> { rebootPromptOn = false; say("[i] 已取消重启 —— 需要时点【重启】或长按电源键"); },
+                "确认重启",
+                () -> { say("[i] 已确认重启 —— 5 秒倒计时后执行"); fireRebootDelayed(5); });
         } catch (Throwable t) {
             rebootPromptOn = false;
             say("[!] 弹确认框失败（不自动重启）: " + t);
@@ -2071,7 +2223,16 @@ public class MainActivity extends Activity {
         h.postDelayed(() -> fireRebootDelayed(sec - 1), 1000);
     }
 
-    /* v9.0: 统一失败出口 —— 所有失败都走这里：
+    @Override public void onBackPressed() {
+        if (overlayView != null) {
+            Runnable c = overlayCancel;
+            dismissOverlay();
+            if (c != null) { try { c.run(); } catch (Throwable ignored) {} }
+            return;
+        }
+        super.onBackPressed();
+    }
+/* v9.0: 统一失败出口 —— 所有失败都走这里：
        打错误码 → 步骤标红 → 进度 0% → 存日志 → reboot=true 的按失败表自动重启。
        随机类（CFI 失败 / 超时 / 没拿到 root / 加载失败）→ reboot=true；
        代码类（部署校验、安装校验、Shizuku 没开）→ reboot=false。 */

@@ -1,0 +1,10 @@
+v9.13（versionCode 40）— 2026-12-27 10:55
+
+[改动]
+- 失败悬浮框 / 确认重启框：把 AlertDialog 的窗口设成全屏（setLayout MATCH_PARENT × MATCH_PARENT）。
+  想修「小窗口 dialog 点按钮被当成点外面 → onCancel」的问题。
+
+[实测（adb 驱动，10:56 场 E-S2-CFI）]
+- 弹框变全屏了；点【重启】/【取消】、点正文 —— 不再触发 onCancel（说明坐标是对上的），但按钮 onClick 仍然没有回调，点了没反应。
+- 结论：系统 AlertDialog 在这台 HarmonyOS 4.2 上触摸不可靠（小窗 → 全部算 onCancel；全屏 → 点了没反应）。
+  主界面普通 View 按钮（一键提权）触摸正常 → v9.14 改主界面内覆盖层。

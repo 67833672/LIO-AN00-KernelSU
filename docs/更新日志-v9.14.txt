@@ -1,0 +1,15 @@
+v9.14（versionCode 41）— 2026-12-27 11:00
+
+[改动]
+- 失败确认重启的弹框 + 【重启】按钮的确认框：全部弃用系统 AlertDialog，改为主界面内覆盖层：
+  FrameLayout 半透明底(#B4000000, clickable 吃穿透) + 白色圆角卡片(GradientDrawable) + 普通 TextView 按钮，
+  挂在 android.R.id.content 上；dismissOverlay() 移除。
+- 新增 onBackPressed：覆盖层显示时按返回键 = 取消关闭（执行 overlayCancel）。
+- 两层弹框流程不变：需要重启手机（取消/重启）→ 确认重启（取消/确认重启）→ 5 秒倒计时 → doReboot。
+
+[原因]
+- 系统 AlertDialog 在这台 HarmonyOS 4.2 上触摸异常（见 更新日志-v9.13）。
+- 主界面普通 View 的按钮触摸正常（一键提权实测能点）→ 用覆盖层。
+
+[结果]
+- 之后用 v9.15 的「选择提权方案」覆盖层（同一套 showOverlay 结构）验证：按钮/取消均响应正常（见 更新日志-v9.15）。
