@@ -182,6 +182,8 @@ public class MainActivity extends Activity {
         pl = new File(getFilesDir(), "payload");
         cache = getCacheDir();
         uid = String.valueOf(getApplicationInfo().uid);
+        extFilesPath(); /* v9.11: 启动即缓存外部目录路径（此时 FUSE 正常；exploit 后不再调 getExternalFilesDir） */
+        startWatchdog(); /* v9.11: 流程心跳看门狗 */
 
         /* v8.1 UI：Miuix（HyperOS）风格 —— #F7F7F7 底 + 白色 16dp 圆角卡片 + #3482FF 主色
            版式（自上而下）：标题 +【保存日志】→ 当前设备/系统卡片（适配校验）
@@ -756,6 +758,7 @@ public class MainActivity extends Activity {
     }
 
     void say(final String s) {
+        lastSayAt = System.currentTimeMillis(); /* v9.11: 看门狗心跳（最近一次日志时间） */
         /* v5.6: 每行带时间戳 + 开机 uptime 秒（判断是否干净 boot 首跑的关键指标） */
         final String line = "[" + tsNow() + " u" + uptimeSec() + "s] " + s;
         /* v8.2: 从输出流里抓 loader 的 CFI 判决行 */
@@ -791,12 +794,16 @@ public class MainActivity extends Activity {
            而 exploit 其实已经成功跑完。现在调用方只入队，绝不阻塞；写盘由单独的 diag-w 线程做。 */
         startDiagWriter();
         diagQ.offer(line);
+        /* v9.11: 写盘线程万一没了（异常退出）→ 队列积压就重新拉起写线程，日志不丢 */
+        if (diagQ.size() > 500) { diagWStarted.set(false); startDiagWriter(); }
     }
 
     /* v9.8: 异步 diag.log 写入队列 + 唯一写线程（队列封顶 5 万行，满了丢新行，绝不反压业务线程） */
     static final java.util.concurrent.LinkedBlockingQueue<String> diagQ =
         new java.util.concurrent.LinkedBlockingQueue<>(50000);
     final java.util.concurrent.atomic.AtomicBoolean diagWStarted = new java.util.concurrent.atomic.AtomicBoolean(false);
+    volatile long lastSayAt = 0; /* v9.11: 看门狗：最近一次 say() 的时间戳 */
+    volatile boolean wdWarned = false;
 
     void startDiagWriter() {
         if (!diagWStarted.compareAndSet(false, true)) return;
@@ -806,12 +813,15 @@ public class MainActivity extends Activity {
                 try { ln = diagQ.take(); } catch (Throwable t) { continue; }
                 try { android.util.Log.i("oneroot", ln); } catch (Throwable ignored) {}
                 try {
-                    java.io.File ext = getExternalFilesDir(null);
-                    if (ext == null) continue;
-                    java.io.File dfile = new java.io.File(ext, "diag.log");
+                    /* v9.11: diag.log 改写到 APP 内部存储（/data/user/0/com.lio.oneroot/files/diag.log）。
+                       09:56 病灶：exploit 把 SELinux 切 permissive 之后，APP 访问 /storage/emulated/0（FUSE）
+                       会卡死：diag-w 写盘线程消失、worker 调 getExternalFilesDir() 也挂住（永远停在验证 root）。
+                       内部目录 ext4 直连、不走 FUSE，不受影响。 */
+                    java.io.File idir = getFilesDir();
+                    java.io.File dfile = new java.io.File(idir, "diag.log");
                     /* v9.3: diag.log 超 8MB 轮转成 diag.log.old（防空间被日志吃光） */
                     if (dfile.length() > DIAG_FILE_MAX) {
-                        java.io.File old = new java.io.File(ext, "diag.log.old");
+                        java.io.File old = new java.io.File(idir, "diag.log.old");
                         old.delete();
                         dfile.renameTo(old);
                     }
@@ -838,11 +848,27 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { return null; }
     }
 
-    /* 存一份到用户目录 /sdcard/OneRoot/<name>：
-       先把内容写到 app 外部 files/logs/<name> 垫底，再依次 ① app 直写 ② Shizuku shell cp ③ su cp ④ hu cp，
-       成功返回 /sdcard/OneRoot/<name>；全失败返回 null（此时 app 目录那份还在） */
+    /* v9.11: 缓存「外部 files 目录」路径 —— exploit 之后 getExternalFilesDir() 会卡死（FUSE），
+       进流程前先拿一次存成字符串，之后一律用缓存，不再实时调它 */
+    volatile String extFilesCache = null;
+    String extFilesPath() {
+        String s = extFilesCache;
+        if (s != null) return s;
+        try {
+            java.io.File f = getExternalFilesDir(null);
+            if (f != null) s = f.getAbsolutePath();
+        } catch (Throwable ignored) {}
+        if (s != null) extFilesCache = s;
+        return s;
+    }
+
+    /* 存一份到用户目录 /sdcard/OneRoot/<name>（v9.11: App 自己不再直写 /sdcard —— exploit 后 FUSE 会卡死；
+       先写内部目录垫底，再让 shell/su/hu 代推）：
+       ① Shizuku shell 经 stdin 推（zdeploy，不读 app 内部路径）② su cp ③ hu cp
+       成功返回 /sdcard/OneRoot/<name>；全失败返回 null（此时内部目录那份还在） */
     String saveToUserDir(String name, String content) {
-        File tmp = new File(new File(getExternalFilesDir(null), "logs"), name);
+        String tmpPath = getFilesDir().getAbsolutePath() + "/logs/" + name;
+        File tmp = new File(tmpPath);
         try {
             tmp.getParentFile().mkdirs();
             FileOutputStream o = new FileOutputStream(tmp);
@@ -850,35 +876,24 @@ public class MainActivity extends Activity {
             o.close();
         } catch (Throwable ignored) {}
         String dst = LOG_DIR + "/" + name;
-        /* ① app 直接写（有存储权限或被系统放行时） */
-        try {
-            File dir = new File(LOG_DIR);
-            if (dir.isDirectory() || dir.mkdirs()) {
-                FileOutputStream o = new FileOutputStream(dst);
-                o.write(content.getBytes("UTF-8"));
-                o.close();
-                return dst;
-            }
-        } catch (Throwable ignored) {}
-        /* ② Shizuku shell cp + ls 确认 */
+        /* ① Shizuku shell 经 stdin 推文件（不读 app 内部路径，也不走 app 的 FUSE） */
         try {
             IShizukuService svc = zsvcQuiet();
             if (svc != null) {
-                String out = zsh2(svc, "mkdir -p " + LOG_DIR + " && cp '" + tmp.getAbsolutePath() + "' '" + dst
-                    + "' && ls '" + dst + "'");
-                if (out != null && out.contains(name)) return dst;
+                zdeploy(svc, tmp, dst);
+                return dst;
             }
         } catch (Throwable ignored) {}
-        /* ③ su */
+        /* ② su */
         try {
             String su = suBin();
-            if (su != null && sh(8000, su, "-c", "mkdir -p " + LOG_DIR + " && cp '" + tmp.getAbsolutePath() + "' '" + dst + "'") == 0)
+            if (su != null && sh(8000, su, "-c", "mkdir -p " + LOG_DIR + " && cp '" + tmpPath + "' '" + dst + "'") == 0)
                 return dst;
         } catch (Throwable ignored) {}
-        /* ④ hu relay */
+        /* ③ hu relay */
         try {
             File hu = new File(pl, "hu");
-            if (hu.exists() && sh(5000, hu.getPath(), "-c", "mkdir -p " + LOG_DIR + " && cp '" + tmp.getAbsolutePath() + "' '" + dst + "'") == 0)
+            if (hu.exists() && sh(5000, hu.getPath(), "-c", "mkdir -p " + LOG_DIR + " && cp '" + tmpPath + "' '" + dst + "'") == 0)
                 return dst;
         } catch (Throwable ignored) {}
         return null;
@@ -889,20 +904,24 @@ public class MainActivity extends Activity {
     /* 自动保存：每次一键提权结束（成功/失败）把本次全量日志另存一份到
        /sdcard/OneRoot/oneroot-<时间>-成功|失败.log（App 自建文件夹；写不进时落 app 外部 files/logs/ 兜底） */
     void autoSaveRunLog(boolean ok) {
-        try {
-            String name = "oneroot-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
-                .format(new java.util.Date()) + (ok ? "-成功" : "-失败") + ".log";
-            String content;
-            synchronized (diagAll) { content = diagAll.toString(); }
-            String loc = saveToUserDir(name, content);
-            if (loc == null) {
-                loc = new File(new File(getExternalFilesDir(null), "logs"), name).getAbsolutePath()
-                    + "（/sdcard/OneRoot 写不进，落 app 目录）";
+        /* v9.11: 独立线程做保存 —— 万一此时外部存储仍卡着，也只卡这个线程，不拖住流程/界面 */
+        Thread t = new Thread(() -> {
+            try {
+                String name = "oneroot-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                    .format(new java.util.Date()) + (ok ? "-成功" : "-失败") + ".log";
+                String content;
+                synchronized (diagAll) { content = diagAll.toString(); }
+                String loc = saveToUserDir(name, content);
+                if (loc == null) {
+                    loc = getFilesDir().getAbsolutePath() + "/logs/" + name + "（/sdcard/OneRoot 写不进，落 APP 内部目录）";
+                }
+                say("[日志] 已自动保存本次日志 → " + loc);
+            } catch (Throwable t2) {
+                say("[日志] 自动保存失败: " + t2);
             }
-            say("[日志] 已自动保存本次日志 → " + loc);
-        } catch (Throwable t) {
-            say("[日志] 自动保存失败: " + t);
-        }
+        }, "autosave");
+        t.setDaemon(true);
+        t.start();
     }
 
     /* 手动另存：SAF 文件选择器，让用户选任意位置（云盘/下载/其他目录） */
@@ -982,6 +1001,29 @@ public class MainActivity extends Activity {
             tvPct.setTextColor(p <= 0 ? 0xFFE94634 : 0xFF3482FF);
             tvStage.setText(stage == null ? "" : stage);
         });
+    }
+
+    /* v9.11: 看门狗 —— 任务在跑却 45 秒没有任何新日志 → 提示一次（不打断，不自动重启） */
+    void startWatchdog() {
+        Thread t = new Thread(() -> {
+            while (true) {
+                try { Thread.sleep(5000); } catch (Throwable ignored) { continue; }
+                try {
+                    if (!busy.get()) { wdWarned = false; continue; }
+                    long last = lastSayAt;
+                    if (last <= 0) continue;
+                    long silent = System.currentTimeMillis() - last;
+                    if (silent > 45000 && !wdWarned) {
+                        wdWarned = true;
+                        say("[!] 已经 " + (silent / 1000) + " 秒没有新日志 —— 流程疑似卡住（可点【重启】）");
+                    } else if (silent < 45000) {
+                        wdWarned = false;
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }, "wd");
+        t.setDaemon(true);
+        t.start();
     }
 
     interface Job { void run() throws Exception; }
@@ -1065,7 +1107,9 @@ public class MainActivity extends Activity {
             say("[OK] payload 就绪（" + PAYLOAD_FILES.length + " 个文件校验通过，cve.so " + cveF.length() + "B）");
         }
         /* v5.5.3: 外部 payload 副本（shell 域可读 = 部署 cp 源，绕开 binder 管道卡死） */
-        File plex = new File(getExternalFilesDir(null), "payload");
+        String ep = extFilesPath();
+        if (ep == null) { try { ep = getExternalFilesDir(null).getAbsolutePath(); } catch (Throwable ignored) {} }
+        File plex = ep == null ? new File(getFilesDir(), "payload_ext") : new File(ep, "payload");
         File extReady = new File(plex, ".ready");
         File extCve = new File(plex, "cve.so");
         File extVer = new File(plex, ".ver");
@@ -1599,26 +1643,36 @@ public class MainActivity extends Activity {
         else if (tail.contains("slide-kaslr-ok")) setProg(35, "KASLR 泄露完成");
     }
 
-    /* v8.5: 用 shell 域权限把 diag.log 同步到 /sdcard/OneRoot/diag.log */
+    /* v9.11: diag.log 现在在 APP 内部目录；同步 /sdcard/OneRoot/diag.log 改走独立线程（fire-and-forget）。
+       09:56 那场就是卡死在这里：getExternalFilesDir() 调 FUSE 不返回，worker 永远停在「验证 root」。
+       （2026-12-27 修复：流程里不再同步调任何外部存储接口） */
     void syncDiag(IShizukuService svc) {
         try {
-            String d = getExternalFilesDir(null).getPath() + "/diag.log";
-            zsh2(svc, "mkdir -p " + LOG_DIR + "; cp " + d + " " + LOG_DIR + "/diag.log 2>/dev/null");
+            if (svc == null) return;
+            Thread t = new Thread(() -> {
+                try {
+                    File df = new File(getFilesDir(), "diag.log");
+                    if (!df.exists()) return;
+                    zdeploy(svc, df, LOG_DIR + "/diag.log");
+                } catch (Throwable ignored) {}
+            }, "diag-sync");
+            t.setDaemon(true);
+            t.start();
         } catch (Throwable ignored) {}
     }
 
     /* v8.5: 用 root 域（su/hu）把 diag.log 同步到 /sdcard/OneRoot/diag.log */
     void syncDiagLocal() {
         try {
-            String d = getExternalFilesDir(null).getPath() + "/diag.log";
+            String d = new File(getFilesDir(), "diag.log").getAbsolutePath();
             String su = suBin();
             if (su != null) {
-                sh2(10000, su, "-c", "mkdir -p " + LOG_DIR + "; cp " + d + " " + LOG_DIR + "/diag.log");
+                sh2(10000, su, "-c", "mkdir -p " + LOG_DIR + "; cp '" + d + "' " + LOG_DIR + "/diag.log");
                 return;
             }
             File hu = new File(pl, "hu");
             if (sh(10000, hu.getPath(), "-c", "true") == 0)
-                sh2(10000, hu.getPath(), "-c", "mkdir -p " + LOG_DIR + "; cp " + d + " " + LOG_DIR + "/diag.log");
+                sh2(10000, hu.getPath(), "-c", "mkdir -p " + LOG_DIR + "; cp '" + d + "' " + LOG_DIR + "/diag.log");
         } catch (Throwable ignored) {}
     }
 

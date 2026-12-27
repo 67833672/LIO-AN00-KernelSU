@@ -1,0 +1,34 @@
+LY提权 v9.11（com.lio.oneroot, versionCode 38, versionName 9.11）  2026-12-27
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[09:56 那场「卡在验证 root」的病灶：exploit 切 permissive 之后，APP 访问外部存储（FUSE）卡死]
+- 现场（内存日志从界面 dump 解出；文件 diag.log 停在 09:57:04.256）：
+  09:56:45 一键提权（v9.10）→ 09:57:03 exploit completed（18.27s，cfi write ret=35 成功）
+  → 09:57:09.433 hu relay 拿到 uid=0 → [step] #4 完成 · hu relay 拿到 uid=0
+  → 然后卡死：界面停在 75%「exploit 结束，验证 root」，直到 10:03 重启（约 6 分钟没有任何新日志）。
+- 卡点：step4 完成后调 syncDiag(svc) → 第一句就是 getExternalFilesDir(null)（走 /storage/emulated/0 的 FUSE）
+  → 这个调用不返回，worker 线程永远等下去（线程表里 worker 还在，状态 S；UI 主线程正常，能点开折叠日志）。
+- 同一时刻 diag-w 写盘线程也没了：diag.log 文件最后一行 09:57:04.256（leaf[10]），之后 say() 还在打（内存里
+  能看到 09:57:09 的日志），但文件不再增长；进程 32 个线程里没有 diag-w。
+- 与 09:07 那场（v9.7 卡在 68%「rootsvc 阶段」）同源：都是 exploit 的 hvc3 permissive live 之后，
+  APP 自己访问外部存储卡死（09:07 是 say() 同步写 diag.log 持锁把回显/轮询线程全等死；这次是 diag-w 没了 +
+  syncDiag 的 getExternalFilesDir 卡死）。
+- 08:56 成功场（同为 v9.7）没卡 → 概率性（外部存储 FUSE 在 permissive 窗口期偶发卡死）。
+
+[v9.11 改了什么]
+- diag.log 改写到 APP 内部存储（/data/user/0/com.lio.oneroot/files/diag.log）—— ext4 直连不走 FUSE；
+  8MB 轮转 diag.log.old 同目录。防丢：写盘队列积压 >500（写线程没了）时 say() 会自动重新拉起写线程。
+- 新增 extFilesPath()：onCreate 时缓存「外部 files 目录」路径，之后流程里不再实时调 getExternalFilesDir()
+  （ensureExtPayload 只在缓存为空时回退调用一次）。
+- syncDiag(svc)：改成独立线程 fire-and-forget（经 Shizuku stdin 用 zdeploy 推 /sdcard/OneRoot/diag.log），不再卡 worker；
+  syncDiagLocal 改从内部 diag.log 拷。
+- autoSaveRunLog：放到独立线程（autosave）做，外部存储卡住也只卡它；saveToUserDir 先写内部 files/logs/ 垫底，
+  再 ① Shizuku zdeploy 推 ② su cp ③ hu cp（不再由 APP 直写 /sdcard）。
+- 新增 startWatchdog()：任务在跑但 45 秒没有任何新日志 → 日志里提示
+  "[!] 已经 N 秒没有新日志 —— 流程疑似卡住（可点【重启】）"（不打断、不自动重启）。
+
+[验证]
+- 本地构建：7,324,660 B，sha256 82ed1e72f172a9ed740cd2fe2b36016cfbc91c0dabaad46b9020185456f1ee94
+- 已 adb install -r 装机（versionCode 38 / 9.11）；待真机再测。
