@@ -368,15 +368,6 @@ public class MainActivity extends Activity {
         row2lp.setMargins(0, 0, 0, dp(12));
         root.addView(row2, row2lp);
 
-        /* v9.16: 方案战绩（方案一 / 方案二 各自 成功-失败 次数） */
-        tvStats = new TextView(this);
-        tvStats.setTextSize(13f);
-        tvStats.setTextColor(0xFF8A8A8E);
-        tvStats.setPadding(dp(6), 0, dp(6), dp(10));
-        root.addView(tvStats);
-        loadPlanStats();
-        refreshPlanStatsUi();
-
         /* ---- v8.1 详细日志卡片：默认折叠；展开后固定 180dp（半格） ---- */
         LinearLayout logCard = new LinearLayout(this);
         logCard.setOrientation(LinearLayout.VERTICAL);
@@ -864,7 +855,7 @@ public class MainActivity extends Activity {
     /* v9.11: 缓存「外部 files 目录」路径 —— exploit 之后 getExternalFilesDir() 会卡死（FUSE），
        进流程前先拿一次存成字符串，之后一律用缓存，不再实时调它 */
     /* v9.17: getFilesDir() 带锁（ContextImpl.mSync）—— 12:11 场 diag-w 线程死在 getFilesDir 的 access() 里、把锁带走，
-       之后 worker 的 savePlanStats → getFilesDir 永远等锁 → 战绩 / 成功日志 全丢。
+       之后 worker 的 getFilesDir 永远等锁 → 成功日志 全丢。
        改成启动时缓存路径，热路径一律 filesDirPath()，不再调 getFilesDir()。 */
     volatile String filesDirCache = null;
     String filesDirPath() {
@@ -1893,7 +1884,6 @@ public class MainActivity extends Activity {
     void doRoot() throws Exception {
         if (!lyjGuard()) return;   /* lyj */
         runResult = 0;
-        statAttempted = false;
         setSteps(ROOT_STEPS, ROOT_STEP_TIME);
         boolean threw = false;
         try {
@@ -1904,14 +1894,6 @@ public class MainActivity extends Activity {
         } finally {
             if (runResult == 0 && threw) runResult = 2;
             if (runResult != 0) {
-                /* v9.16: 战绩记账 —— 只有过了门禁真的开打（doRootShizuku）的才算；KSU 已在线跳过 / 门禁拦下 不算 */
-                if (statAttempted) {
-                    int pi = (planChoice == 2) ? 2 : 1;
-                    if (runResult == 1) planOk[pi]++; else planFail[pi]++;
-                    savePlanStats();
-                    say("[统计] " + planName() + (runResult == 1 ? " 成功" : " 失败") + " → " + planStatsLine());
-                    h.post(() -> refreshPlanStatsUi());
-                }
                 autoSaveRunLog(runResult == 1);
                 refreshStat();
             }
@@ -2021,7 +2003,6 @@ public class MainActivity extends Activity {
 
         /* 标记：本次开机已开打（同一次开机再来 → E-NOT-CLEAN 自动重启） */
         markTriedThisBoot();
-        statAttempted = true;   /* v9.16: 真的开打了 → 记战绩 */
 
         say("[3/4] 走 Shizuku 通道（shell 域 exploit）...");
         doRootShizuku(svc);
@@ -2129,50 +2110,9 @@ public class MainActivity extends Activity {
 
     /* v9.15: 提权方案选择 —— 点【一键提权】先弹覆盖层：方案一（自研 repro cve.so）/ 方案二（华子同款 cve2.so） */
     int planChoice = 1;
-    boolean statAttempted = false;   /* v9.16: 本次真的开打了（过了门禁、要跑 exploit）才记战绩 */
-    int[] planOk = new int[3];       /* 下标 1/2 = 方案一/方案二 */
-    int[] planFail = new int[3];
-    TextView tvStats;
 
     String planName() {
         return planChoice == 2 ? "方案二" : "方案一";
-    }
-
-    /* v9.16: 方案战绩持久化（files/plan_stats.txt，行格式: "1 ok 3" / "1 fail 1"） */
-    void loadPlanStats() {
-        try {
-            File f = new File(filesDirPath(), "plan_stats.txt");
-            if (!f.exists()) return;
-            for (String ln : readTxt(f).split("\n")) {
-                String[] p = ln.trim().split(" ");
-                if (p.length < 3) continue;
-                int idx = p[0].equals("2") ? 2 : (p[0].equals("1") ? 1 : 0);
-                if (idx == 0) continue;
-                try {
-                    if (p[1].equals("ok")) planOk[idx] = Integer.parseInt(p[2]);
-                    else if (p[1].equals("fail")) planFail[idx] = Integer.parseInt(p[2]);
-                } catch (Throwable ignored) {}
-            }
-        } catch (Throwable ignored) {}
-    }
-
-    void savePlanStats() {
-        try {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 1; i <= 2; i++) {
-                sb.append(i).append(" ok ").append(planOk[i]).append("\n");
-                sb.append(i).append(" fail ").append(planFail[i]).append("\n");
-            }
-            writeTxt(new File(filesDirPath(), "plan_stats.txt"), sb.toString());
-        } catch (Throwable ignored) {}
-    }
-
-    String planStatsLine() {
-        return "方案一 " + planOk[1] + "胜" + planFail[1] + "负 · 方案二 " + planOk[2] + "胜" + planFail[2] + "负";
-    }
-
-    void refreshPlanStatsUi() {
-        if (tvStats != null) tvStats.setText("方案战绩：" + planStatsLine());
     }
 
     void askPlan() {

@@ -1,0 +1,8 @@
+v9.18（versionCode 45）— 2026-12-27 12:35
+
+[改动]
+- 删掉「方案战绩」：界面那行 TextView + planOk/planFail/tvStats/loadPlanStats/savePlanStats/planStatsLine/refreshPlanStatsUi + finally 记账 + statAttempted 全移除。
+- 保留：方案按钮只写「方案一」「方案二」（v9.16）、filesDir 路径缓存修复（v9.17）。
+- 版本 45 / 9.18。
+
+[实测] 安装 vc45 启动 → 界面无「方案战绩」行。

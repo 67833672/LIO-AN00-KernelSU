@@ -2,6 +2,11 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.18（versionCode 45）— 2026-12-27
+
+- 删掉「方案战绩」统计（界面行/字段/方法/记账/statAttempted）；保留按钮「方案一」「方案二」与 filesDir 缓存修复
+- 构建：8,369,200 B，sha256 `14e14e86a660fd86…`（正式）/ `b472a6b675ccf449…`（调试包，已装机）；dex 类数 168
+- A/B 续测到每方案 3 成功：方案一 7 次尝试 3 成功（43%），方案二 12 次尝试 3 成功（25%）
 ## v9.17（versionCode 44）— 2026-12-27
 
 - 修 v9.16 实测抓到的锁死：diag-w 线程死在 ContextImpl.getFilesDir() 的 access() 里把锁带走 → worker 卡在 savePlanStats→getFilesDir（线程 dump 实锤 waiting to lock held by thread 5 = diag-w）→ 战绩/成功日志丢。改：启动缓存 filesDirCache，11 处 getFilesDir() → filesDirPath()
