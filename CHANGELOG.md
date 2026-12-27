@@ -2,6 +2,10 @@
 
 > LY提权（原「一键Root」）· 包名 `com.lio.oneroot` · 仅 LIO-AN00 / HarmonyOS 4.2.0.136 / 内核 5.10.43
 
+## v9.10（versionCode 37）— 2026-12-27
+
+- 09:47 黑屏重启复盘：exploit 的 slide boot_id 补丁把内核 boot_id 改写成指针形状（2fbeb882… → b8be94aa-e9ff-ffff-…）→ `triedThisBoot()` 对不上、hu 也死了、门禁又没查 loadHung → 同一脏开机（刚 init_module 自旋过）里又跑了一遍 exploit → rootsvc 阶段黑屏重启。修：新增 `bootKey()`（墙钟−elapsedRealtime=开机时刻/10）取代 boot_id 做标记；门禁加 `loadHungThisBoot()`
+- 本地构建：7,341,044 B，sha256 `2d06e15a03a4ffa872e0bfcaedb513aefb58e4b0f9f5801a41189857bd7d8d18`
 ## v9.9（versionCode 36）— 2026-12-27
 
 - 09:29 卡加载 ko 复盘：init_module 在内核里自旋（`[load_ko_lio_tas]` R 状态烧 CPU，非 app bug；Shizuku 通道也会中招）。app 侧修：`lrc==-98` 与 `-99` 同等当挂死走 `E-KSU-TIMEOUT` + `markLoadHung`；zsh2 拿不到 /proc/modules 时改用 app 域 `sh2` 再判；挂死时补记 `/data/local/tmp/loader_steps`

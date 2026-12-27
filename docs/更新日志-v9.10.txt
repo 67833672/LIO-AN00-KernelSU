@@ -1,0 +1,24 @@
+LY提权 v9.10（com.lio.oneroot, versionCode 37, versionName 9.10）  2026-12-27
+====================================================================
+
+注意：APK 正在修复，暂不提供 —— 仓库里没有提权 APK（apk/ 只留 KernelSU 管理器）。
+
+[09:47 黑屏重启的病灶：boot_id 被 exploit 改了 → 门禁二次失效 → 同一脏开机里又跑了一遍 exploit]
+- 现场（app files 里的 diag.log 保住了 62595B；/sdcard/OneRoot 被写成了全零）：
+  09:28:39 那发（v9.8）→ load ko 挂死（init_module 自旋）→ E-KSU-LOAD（-98 没记为挂死，v9.9 才修）
+  09:47:38 没重启，直接重开 LY提权 → 09:47:42 点一键提权 → [snap] 已试过=false hu=false → 门禁放行
+  → 又跑一遍 exploit → 09:48:15 rootsvc 阶段（sidtab 扫完、装 sid=73）→ 黑屏 → 09:48:29 自动重启。
+- 为什么 已试过=false：exploit 的 slide boot_id 补丁会把内核 boot_id 改写成指针形状：
+  试前 2fbeb882-944f-44eb-bc9a-db313e98d8bd → 试后 b8be94aa-e9ff-ffff-bc9a-db313e98d8bd
+  （exp.log 里 "bootid: write … <- ffffffe9aa94beb8" 那次写写的就是这个假值：b8be94aa-e9ff-ffff-…）
+  → triedThisBoot()/loadHungThisBoot() 的 boot_id 标记全对不上 → 门禁失效。且门禁本来也没把 loadHung 算进去。
+
+[v9.10 改了什么]
+- 新增 bootKey()：「墙钟秒 - elapsedRealtime」= 开机时刻(epoch 秒)/10（"bt…"）→ 同一次开机恒定、重启即变、exploit 不碰它。
+  triedThisBoot / markTriedThisBoot / loadHungThisBoot / markLoadHung 全部改用 bootKey()。
+- 门禁加上 loadHungThisBoot()：tried || huAlive || loadHung → E-NOT-CLEAN 自动重启换干净开机。
+- [snap] 行补打 bt= / loadHung=。
+
+[版本]
+- versionCode 36 → 37，versionName 9.9 → 9.10；签名不变（CN=oneroot，0dd73c9a…）
+- 本地构建：7,341,044 B，sha256 2d06e15a03a4ffa872e0bfcaedb513aefb58e4b0f9f5801a41189857bd7d8d18

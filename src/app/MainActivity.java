@@ -146,13 +146,23 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
         return tidy(sh2(3000, "cat", "/proc/sys/kernel/random/boot_id"));
     }
+    /* v9.10: “本次开机”标识 —— 不能再用 boot_id：exploit 的 slide boot_id 补丁会把内核 boot_id 写成指针形状
+       （2fbeb882-944f-44eb-… → b8be94aa-e9ff-ffff-…），同一次开机里 boot_id 就变了 → triedThisBoot()/loadHungThisBoot()
+       的标记全部失效。09:47 那发就是：09:28 打过（标记 = 改之前的 boot_id）→ exploit 改了 boot_id →
+       09:47 triedThisBoot()=false → E-NOT-CLEAN 没拦住 → 在 init_module 刚自旋过的脏开机里又跑了一遍 exploit
+       → rootsvc 阶段黑屏重启。
+       改用「墙钟 - elapsedRealtime = 开机时刻（epoch 秒）/ 10」：同一次开机恒定，重启即变，exploit 不碰它。 */
+    String bootKey() {
+        long t = System.currentTimeMillis() / 1000 - uptimeSec();
+        return "bt" + (t / 10);
+    }
+
     boolean loadHungThisBoot() {
-        String cur = bootId();
-        return cur.length() > 0 && cur.equals(readTxt(new File(pl, HANG_MARK)));
+        String cur = bootKey();
+        return cur.equals(readTxt(new File(pl, HANG_MARK)));
     }
     void markLoadHung() {
-        String cur = bootId();
-        if (cur.length() > 0) writeTxt(new File(pl, HANG_MARK), cur);
+        writeTxt(new File(pl, HANG_MARK), bootKey());
     }
     void clearLoadHung() { new File(pl, HANG_MARK).delete(); }
 
@@ -161,12 +171,10 @@ public class MainActivity extends Activity {
     static final String ATTEMPT_MARK = ".attempt_boot_id";
     File attemptMarkFile() { return new File(getFilesDir(), ATTEMPT_MARK); }
     boolean triedThisBoot() {
-        String cur = bootId();
-        return cur.length() > 0 && cur.equals(readTxt(attemptMarkFile()));
+        return bootKey().equals(readTxt(attemptMarkFile()));
     }
     void markTriedThisBoot() {
-        String cur = bootId();
-        if (cur.length() > 0) writeTxt(attemptMarkFile(), cur);
+        writeTxt(attemptMarkFile(), bootKey());
     }
 
     @Override public void onCreate(Bundle b) {
@@ -1846,9 +1854,9 @@ public class MainActivity extends Activity {
         boolean suAlive = su != null && sh(15000, su, "-c", "id") == 0;
         boolean tried = triedThisBoot();
         String ash = svc != null ? tidy(zsh2(svc, "ls /dev 2>/dev/null | grep -c '^ashmem'")) : "?";
-        say("[snap] boot=" + bid + " | 开机=" + up + "s | Shizuku=" + (svc != null ? "在线" : "离线")
+        say("[snap] boot=" + bid + " | bt=" + bootKey() + " | 开机=" + up + "s | Shizuku=" + (svc != null ? "在线" : "离线")
             + " | ksu=" + ksuLoaded + " | hu=" + huAlive + " | su=" + suAlive
-            + " | 本次开机已试过=" + tried + " | /dev/ashmem 节点=" + ash);
+            + " | 本次开机已试过=" + tried + " | loadHung=" + loadHungThisBoot() + " | /dev/ashmem 节点=" + ash);
 
         /* v9.1: 病态日志 —— 环境和它自己的东西全写日志 */
         logEnvSnapshot(svc);
@@ -1876,10 +1884,13 @@ public class MainActivity extends Activity {
             return;
         }
 
-        /* 不干净：同一次开机已经试过 / hu 残留 → 自动重启换干净开机 */
-        if (tried || huAlive) {
+        /* 不干净：同一次开机已经试过 / hu 残留 / 上次 load ko 挂死过 → 自动重启换干净开机
+           v9.10: loadHungThisBoot() 也加进门禁（以前只是展示）。09:47 那发就是：boot_id 被 exploit 改了 →
+           triedThisBoot() 变 false、hu 也死了 → 门禁看不出来 → 在 init_module 刚自旋过的脏开机里又跑了一把
+           exploit → rootsvc 阶段黑屏重启。 */
+        if (tried || huAlive || loadHungThisBoot()) {
             fail(svc, 0, "E-NOT-CLEAN", "本次开机已经跑过或有残留（已试过=" + tried + " hu=" + huAlive
-                + "）—— 换一次干净开机", "本次开机已试过/有残留：自动重启后再来", true);
+                + " loadHung=" + loadHungThisBoot() + "）—— 换一次干净开机", "本次开机已试过/有残留：自动重启后再来", true);
             return;
         }
 
